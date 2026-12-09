@@ -46,6 +46,11 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		await row.hover();
 		await row.locator( '.delete-tag' ).click();
 
+		// It is in a menu, so the delete check asks first.
+		const check = page.locator( '.actt-usage-row .actt-usage' );
+		await expect( check ).toContainText( '"Undo Recipes" is still used in 1 place.' );
+		await check.getByRole( 'button', { name: 'Delete', exact: true } ).click();
+
 		const notice = page.locator( '.axle-category-tag-trash-undo' );
 		await expect( notice ).toContainText( '"Undo Recipes" moved to Category & Tag Trash.' );
 		await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Category & Tag Trash (1)' );

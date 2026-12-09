@@ -699,7 +699,8 @@
       ],
       "url": "/wp-admin/term.php?taxonomy=category&tag_ID={ef}",
       "include": [
-        "#axle_category_tag_trash_redirect_to"
+        "#axle_category_tag_trash_redirect_to",
+        ".actt-usage-field"
       ],
       "cleanup": [
         [
@@ -707,6 +708,68 @@
           "delete",
           "category",
           "{ef}"
+        ],
+        [
+          "axle-category-tag-trash",
+          "delete",
+          "--all",
+          "--yes"
+        ]
+      ]
+    },
+    {
+      "name": "Categories screen with what still uses a category, before the delete",
+      "setup": [
+        {
+          "wp": [
+            "term",
+            "create",
+            "category",
+            "A11y used",
+            "--porcelain"
+          ],
+          "save": "u"
+        },
+        {
+          "wp": [
+            "post",
+            "create",
+            "--post_type=page",
+            "--post_status=publish",
+            "--post_title=A11y loop",
+            "--post_content=<!-- wp:query {\"query\":{\"taxQuery\":{\"category\":[{u}]}}} --><div class=\"wp-block-query\"></div><!-- /wp:query -->",
+            "--porcelain"
+          ],
+          "save": "p"
+        }
+      ],
+      "url": "/wp-admin/edit-tags.php?taxonomy=category",
+      "steps": [
+        {
+          "hover": "#tag-{u}"
+        },
+        {
+          "click": "#tag-{u} .delete-tag"
+        },
+        {
+          "waitFor": ".actt-usage-row .actt-usage"
+        }
+      ],
+      "include": [
+        ".actt-usage-row"
+      ],
+      "cleanup": [
+        [
+          "post",
+          "delete",
+          "{p}",
+          "--force"
+        ],
+        [
+          "term",
+          "delete",
+          "category",
+          "{u}"
         ],
         [
           "axle-category-tag-trash",

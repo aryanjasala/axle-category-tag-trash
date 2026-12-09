@@ -34,6 +34,7 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 ## Features
 
 - **Undo** right after a delete, on every term screen, for single and bulk deletes
+- **Before you delete, what still points at it**: Query Loops and Latest Posts blocks that filter by the term, navigation links, menu links, widgets and links to its address, in templates, patterns, posts and pages. Shown before a row or bulk delete, with a redirect for its address picked right there, and on the term's edit screen
 - **Merge terms**: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
 - **Undo a merge**: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
 - **Old term links keep working**: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
@@ -89,6 +90,7 @@ wp axle-category-tag-trash redirect-old 42 --term=12
   </tr>
   <tr>
     <td width="50%" valign="top"><img src=".wordpress-org/screenshot-5.png" alt="The Redirects tab"><br><sub>The Redirects tab</sub></td>
+    <td width="50%" valign="top"><img src=".wordpress-org/screenshot-6.png" alt="Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address"><br><sub>Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address</sub></td>
   </tr>
 </table>
 

@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\CategoryTagTrash;
 
+use AryanX\Axle\CategoryTagTrash\Admin\DeleteCheck;
 use AryanX\Axle\CategoryTagTrash\Admin\TermScreen;
 use AryanX\Axle\CategoryTagTrash\Admin\TrashPage;
 use AryanX\Axle\CategoryTagTrash\Cli\Command;
@@ -161,6 +162,7 @@ final class Plugin {
 			$this->old_addresses,
 			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses ),
 			new TermScreen( $this->trash, $this->restorer ),
+			new DeleteCheck( $this->trash, new Usage() ),
 			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
 			new Polylang(),
