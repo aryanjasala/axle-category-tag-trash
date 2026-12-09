@@ -25,6 +25,11 @@ test( 'demo: delete, undo, then restore from Axle Category & Tag Trash', async (
 			const row = page.locator( `#tag-${ recipes }` );
 			await demo.moveTo( row.locator( '.row-title' ) );
 			await demo.click( row.locator( '.delete-tag' ), 300 );
+			// It is in the main menu, so the delete check shows that first.
+			const check = page.locator( '.actt-usage-row .actt-usage' );
+			await expect( check ).toBeVisible();
+			await demo.pause( 1500 );
+			await demo.click( check.getByRole( 'button', { name: 'Delete', exact: true } ), 300 );
 			const notice = page.locator( '.axle-category-tag-trash-undo' );
 			await expect( notice ).toBeVisible();
 			await demo.pause( 1800 );
@@ -36,6 +41,7 @@ test( 'demo: delete, undo, then restore from Axle Category & Tag Trash', async (
 			const again = page.locator( `#tag-${ recipes }` );
 			await demo.moveTo( again.locator( '.row-title' ) );
 			await demo.click( again.locator( '.delete-tag' ), 300 );
+			await demo.click( page.locator( '.actt-usage-row .actt-usage' ).getByRole( 'button', { name: 'Delete', exact: true } ), 300 );
 			await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Category & Tag Trash (1)' );
 			await demo.pause( 800 );
 			await demo.click( page.locator( '.axle-category-tag-trash-note a' ), 300 );
