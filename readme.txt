@@ -4,7 +4,7 @@ Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.1.1
+Stable tag: 3.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -129,6 +129,12 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 6. Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address.
 
 == Changelog ==
+
+= 3.2.0 =
+* New: before a term is deleted, show what still points at it
+* Fix: restore whole branches, one restore at a time, and only say what really happened
+* Fix: open the phone toolbar's Axle menus from the bar's edge
+* Fix: match WordPress core layout on every screen size
 
 = 3.1.1 =
 * Fix: rename the redirect-old --url flag
