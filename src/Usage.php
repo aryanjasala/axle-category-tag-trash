@@ -216,21 +216,33 @@ final class Usage {
 
 		$in    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
 		$match = implode( ' OR ', array_fill( 0, count( $likes ), 'recent.post_content LIKE %s' ) );
-		$which = $site ? 'IN' : 'NOT IN';
 
 		// The newest posts first, then only those that mention a block or an address: the
 		// LIMIT inside keeps the text search to a fixed number of rows on any site.
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are built from the lists above.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT recent.ID, recent.post_type, recent.post_title, recent.post_content FROM (
-					SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
-					WHERE post_type {$which} ( {$in} ) AND post_status IN ( 'publish', 'future', 'draft', 'pending', 'private' )
-					ORDER BY post_modified_gmt DESC LIMIT %d
-				) AS recent WHERE {$match}",
-				array_merge( $types, array( $limit ), $likes )
-			)
-		);
+		if ( $site ) {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT recent.ID, recent.post_type, recent.post_title, recent.post_content FROM (
+						SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
+						WHERE post_type IN ( {$in} ) AND post_status IN ( 'publish', 'future', 'draft', 'pending', 'private' )
+						ORDER BY post_modified_gmt DESC LIMIT %d
+					) AS recent WHERE {$match}",
+					array_merge( $types, array( $limit ), $likes )
+				)
+			);
+		} else {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT recent.ID, recent.post_type, recent.post_title, recent.post_content FROM (
+						SELECT ID, post_type, post_title, post_content FROM {$wpdb->posts}
+						WHERE post_type NOT IN ( {$in} ) AND post_status IN ( 'publish', 'future', 'draft', 'pending', 'private' )
+						ORDER BY post_modified_gmt DESC LIMIT %d
+					) AS recent WHERE {$match}",
+					array_merge( $types, array( $limit ), $likes )
+				)
+			);
+		}
 		// phpcs:enable
 
 		return is_array( $rows ) ? $rows : array();
@@ -461,9 +473,9 @@ final class Usage {
 		global $wp_registered_sidebars;
 
 		$where = array();
-		foreach ( (array) wp_get_sidebars_widgets() as $sidebar => $widgets ) {
+		foreach ( (array) get_option( 'sidebars_widgets', array() ) as $sidebar => $widgets ) {
 			// Only widget areas the active theme shows: a block theme has none.
-			if ( 'wp_inactive_widgets' === $sidebar || ! is_array( $widgets ) || ! is_registered_sidebar( (string) $sidebar ) ) {
+			if ( 'wp_inactive_widgets' === $sidebar || 'array_version' === $sidebar || ! is_array( $widgets ) || ! is_registered_sidebar( (string) $sidebar ) ) {
 				continue;
 			}
 			foreach ( $widgets as $widget_id ) {
