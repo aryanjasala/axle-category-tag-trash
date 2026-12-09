@@ -1,6 +1,6 @@
 <?php
 /**
- * Tools > Axle Category & Tag Trash.
+ * Tools > Category & Tag Trash.
  *
  * @package AryanX\Axle\CategoryTagTrash
  */
@@ -100,7 +100,7 @@ final class TrashPage implements Service {
 	}
 
 	/**
-	 * Capability needed to open Tools > Axle Category & Tag Trash.
+	 * Capability needed to open Tools > Category & Tag Trash.
 	 *
 	 * Each restore and delete still checks the term's own taxonomy.
 	 *
@@ -108,7 +108,7 @@ final class TrashPage implements Service {
 	 */
 	public static function capability(): string {
 		/**
-		 * Filters the capability needed to open Tools > Axle Category & Tag Trash.
+		 * Filters the capability needed to open Tools > Category & Tag Trash.
 		 *
 		 * @param string $capability Capability. Default manage_categories.
 		 */
@@ -169,6 +169,57 @@ final class TrashPage implements Service {
 	}
 
 	/**
+	 * URL of the Undo after a bulk delete: a short key for the batch, not every item ID.
+	 *
+	 * @param string $batch Key from stash_batch().
+	 * @param string $back  Where to return afterwards.
+	 * @return string
+	 */
+	public static function undo_url( string $batch, string $back = '' ): string {
+		return wp_nonce_url(
+			add_query_arg(
+				array_filter(
+					array(
+						'action' => self::ACTION,
+						'task'   => 'undo',
+						'items'  => $batch,
+						'back'   => $back ? rawurlencode( $back ) : '',
+					)
+				),
+				admin_url( 'admin-post.php' )
+			),
+			self::ACTION . '_undo_' . $batch
+		);
+	}
+
+	/**
+	 * Keeps the trash items of a bulk delete for its Undo link, for an hour.
+	 *
+	 * @param int   $user_id  The user who deleted them.
+	 * @param int[] $item_ids Trash item IDs.
+	 * @return string Key for undo_url().
+	 */
+	public static function stash_batch( int $user_id, array $item_ids ): string {
+		$key = strtolower( wp_generate_password( 12, false ) );
+		set_transient( 'axle_category_tag_trash_batch_' . $user_id . '_' . $key, array_values( array_map( 'intval', $item_ids ) ), HOUR_IN_SECONDS );
+
+		return $key;
+	}
+
+	/**
+	 * Trash items kept for a user's Undo link.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $key     Key from stash_batch().
+	 * @return int[]
+	 */
+	private static function batch( int $user_id, string $key ): array {
+		$items = '' !== $key ? get_transient( 'axle_category_tag_trash_batch_' . $user_id . '_' . sanitize_key( $key ) ) : false;
+
+		return is_array( $items ) ? array_values( array_filter( array_map( 'intval', $items ) ) ) : array();
+	}
+
+	/**
 	 * URL of the merge screen.
 	 *
 	 * @param string $taxonomy Taxonomy name.
@@ -194,7 +245,7 @@ final class TrashPage implements Service {
 	}
 
 	/**
-	 * Registers Tools > Axle Category & Tag Trash, and handles bulk actions before output.
+	 * Registers Tools > Category & Tag Trash, and handles bulk actions before output.
 	 */
 	public function add_page(): void {
 		$hook = add_management_page(
@@ -503,11 +554,13 @@ final class TrashPage implements Service {
 				<?php foreach ( $sources as $term ) : ?>
 					<li><strong><?php echo esc_html( $term->name ); ?></strong> <code><?php echo esc_html( $term->slug ); ?></code>
 						<?php
+						// Every post the merge moves, drafts included, as in the preview below.
+						$posts = $this->merger->object_count( $term );
 						echo esc_html(
 							sprintf(
 								/* translators: %s: number of posts. */
-								_n( '%s post', '%s posts', (int) $term->count, 'axle-category-tag-trash' ),
-								number_format_i18n( (int) $term->count )
+								_n( '%s post', '%s posts', $posts, 'axle-category-tag-trash' ),
+								number_format_i18n( $posts )
 							)
 						);
 						?>
@@ -924,10 +977,9 @@ final class TrashPage implements Service {
 			wp_safe_redirect(
 				add_query_arg(
 					array(
-						'view'        => 'redirect-old',
-						'item'        => $item_id,
-						'actt_errors' => array( rawurlencode( $result->get_error_message() ) ),
-					),
+						'view' => 'redirect-old',
+						'item' => $item_id,
+					) + Messages::stash( array(), array( $result->get_error_message() ) ),
 					admin_url( 'tools.php?page=' . self::SLUG )
 				)
 			);
@@ -953,7 +1005,7 @@ final class TrashPage implements Service {
 		}
 
 		if ( ! $entry ) {
-			$args = array( 'actt_errors' => array( rawurlencode( __( 'That redirect is already gone.', 'axle-category-tag-trash' ) ) ) );
+			$args = Messages::stash( array(), array( __( 'That redirect is already gone.', 'axle-category-tag-trash' ) ) );
 		} else {
 			$this->redirects->remove( array( $key ) );
 		}
@@ -967,11 +1019,13 @@ final class TrashPage implements Service {
 	 */
 	private function render_notices(): void {
 		// Display-only values set by our own redirect.
+		// Counts and IDs only: the text of notes and errors waits in a per-user transient,
+		// so a link made elsewhere cannot put its own words in a notice.
 		$restored = Request::ids( 'actt_restored' );
 		$deleted  = Request::int( 'actt_deleted' );
 		$saved    = Request::has( 'actt_saved' );
-		$notes    = Request::texts( 'actt_notes' );
-		$errors   = Request::texts( 'actt_errors' );
+		$notes    = Messages::take()['notes'];
+		$errors   = Messages::take()['errors'];
 		$merged   = Request::ids( 'actt_merged' );
 		$merging  = Request::int( 'actt_merging' );
 		$added    = Request::text( 'actt_old_redirect' );
@@ -1143,7 +1197,7 @@ final class TrashPage implements Service {
 		check_admin_referer( 'bulk-axle_category_tag_trash_items' );
 
 		if ( ! current_user_can( self::capability() ) ) {
-			wp_die( esc_html__( 'Sorry, you are not allowed to use Axle Category & Tag Trash.', 'axle-category-tag-trash' ), 403 );
+			wp_die( esc_html__( 'Sorry, you are not allowed to use Category & Tag Trash.', 'axle-category-tag-trash' ), 403 );
 		}
 
 		$item_ids = isset( $_GET['items'] ) ? array_map( 'absint', (array) wp_unslash( $_GET['items'] ) ) : array();
@@ -1167,7 +1221,7 @@ final class TrashPage implements Service {
 		check_admin_referer( self::ACTION . '_' . $task . ( $form ? '' : '_' . $items ) );
 
 		if ( ! current_user_can( self::capability() ) ) {
-			wp_die( esc_html__( 'Sorry, you are not allowed to use Axle Category & Tag Trash.', 'axle-category-tag-trash' ), 403 );
+			wp_die( esc_html__( 'Sorry, you are not allowed to use Category & Tag Trash.', 'axle-category-tag-trash' ), 403 );
 		}
 
 		$back = admin_url( 'tools.php?page=' . self::SLUG );
@@ -1209,6 +1263,17 @@ final class TrashPage implements Service {
 			case 'redirect_undo':
 				$this->redirects_tab->handle( $task, $items );
 				break;
+
+			case 'undo':
+				// Undo after a bulk delete on a term screen: the link names a batch kept for this user.
+				$batch = self::batch( get_current_user_id(), $items );
+				if ( ! $batch ) {
+					wp_safe_redirect( add_query_arg( Messages::stash( array(), array( __( 'This Undo link has expired. Restore the terms from the trash instead.', 'axle-category-tag-trash' ) ) ), $back ) );
+					exit;
+				}
+				$task  = 'restore';
+				$items = implode( ',', $batch );
+				break;
 		}
 
 		if ( isset( $_REQUEST['back'] ) ) {
@@ -1246,21 +1311,18 @@ final class TrashPage implements Service {
 		$all     = count( $allowed ) === count( $this->trash->count_by_taxonomy() ) && current_user_can( 'manage_options' );
 		$result  = $this->purger->empty_trash( 200, $all ? null : $allowed );
 		$args    = array( 'actt_deleted' => $result['deleted'] );
+		$notes   = array();
 		if ( $result['remaining'] && ! $all ) {
-			$args['actt_notes'] = array( rawurlencode( __( 'Some terms are left because you cannot delete them. Empty the trash again to delete the rest of what you may.', 'axle-category-tag-trash' ) ) );
+			$notes[] = __( 'Some terms are left because you cannot delete them. Empty the trash again to delete the rest of what you may.', 'axle-category-tag-trash' );
 		}
 		if ( $result['remaining'] && $all ) {
-			$args['actt_notes'] = array(
-				rawurlencode(
-					sprintf(
-						/* translators: %s: number of trashed terms. */
-						_n( 'The last %s term is being deleted in the background.', 'The other %s terms are being deleted in the background.', $result['remaining'], 'axle-category-tag-trash' ),
-						number_format_i18n( $result['remaining'] )
-					)
-				),
+			$notes[] = sprintf(
+				/* translators: %s: number of trashed terms. */
+				_n( 'The last %s term is being deleted in the background.', 'The other %s terms are being deleted in the background.', $result['remaining'], 'axle-category-tag-trash' ),
+				number_format_i18n( $result['remaining'] )
 			);
 		}
-		wp_safe_redirect( add_query_arg( array_filter( $args ), $back ) );
+		wp_safe_redirect( add_query_arg( array_filter( $args ) + Messages::stash( $notes ), $back ) );
 		exit;
 	}
 
@@ -1305,10 +1367,8 @@ final class TrashPage implements Service {
 					array(
 						'actt_merged'  => implode( ',', $merged ),
 						'actt_merging' => $running,
-						'actt_notes'   => array_map( 'rawurlencode', $notes ),
-						'actt_errors'  => array_map( 'rawurlencode', $errors ),
 					)
-				),
+				) + Messages::stash( $notes, $errors ),
 				$back
 			)
 		);
@@ -1326,12 +1386,17 @@ final class TrashPage implements Service {
 		$args = array();
 
 		if ( 'restore' === $task ) {
-			$result = $this->restorer->restore_many( $item_ids );
-			$args   = array(
-				'actt_restored' => implode( ',', $result['restored'] ),
-				'actt_notes'    => array_map( 'rawurlencode', $result['notes'] ),
-				'actt_errors'   => array_map( 'rawurlencode', $result['errors'] ),
-			);
+			// A big batch (Undo after deleting hundreds of terms) finishes in the background.
+			$result = $this->restorer->restore_many( $item_ids, Restorer::items_now() );
+			$notes  = $result['notes'];
+			if ( $result['queued'] ) {
+				$notes[] = sprintf(
+					/* translators: %s: number of terms. */
+					_n( 'The other %s term is being restored in the background.', 'The other %s terms are being restored in the background.', $result['queued'], 'axle-category-tag-trash' ),
+					number_format_i18n( $result['queued'] )
+				);
+			}
+			$args = array( 'actt_restored' => implode( ',', $result['restored'] ) ) + Messages::stash( $notes, $result['errors'] );
 		} elseif ( 'delete' === $task ) {
 			$deleted = 0;
 			foreach ( $item_ids as $item_id ) {

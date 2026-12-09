@@ -47,8 +47,8 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		await row.locator( '.delete-tag' ).click();
 
 		const notice = page.locator( '.axle-category-tag-trash-undo' );
-		await expect( notice ).toContainText( '"Undo Recipes" moved to Axle Category & Tag Trash.' );
-		await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Axle Category & Tag Trash (1)' );
+		await expect( notice ).toContainText( '"Undo Recipes" moved to Category & Tag Trash.' );
+		await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Category & Tag Trash (1)' );
 		await expect( row ).toHaveCount( 0 );
 		expect( categoriesOf( ids.only ) ).toEqual( [ 'Uncategorized' ] );
 
@@ -69,7 +69,7 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		await page.locator( '#doaction' ).click();
 
 		const notice = page.locator( '.axle-category-tag-trash-undo' );
-		await expect( notice ).toContainText( '2 terms moved to Axle Category & Tag Trash.' );
+		await expect( notice ).toContainText( '2 terms moved to Category & Tag Trash.' );
 		await notice.getByRole( 'link', { name: 'Undo' } ).click();
 
 		await expect( page.locator( '.actt-restored' ) ).toContainText( 'Restored Bulk one, Bulk two.' );

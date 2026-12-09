@@ -1,6 +1,6 @@
 <?php
 /**
- * List table for Tools > Axle Category & Tag Trash.
+ * List table for Tools > Category & Tag Trash.
  *
  * @package AryanX\Axle\CategoryTagTrash
  */
@@ -419,8 +419,13 @@ final class TrashListTable extends \WP_List_Table {
 				);
 		}
 
+		// Object IDs are post IDs only when the taxonomy is for post types. A taxonomy
+		// for users or links keeps other IDs, which must not be shown as posts.
+		$object_types = get_taxonomy( $snapshot->taxonomy ) ? (array) get_taxonomy( $snapshot->taxonomy )->object_type : array();
+		$on_posts     = $object_types && ! array_diff( $object_types, get_post_types() );
+
 		$posts  = array();
-		$sample = $snapshot->sample();
+		$sample = $on_posts ? $snapshot->sample() : array();
 		_prime_post_caches( $sample, false, false );
 		foreach ( $sample as $object_id ) {
 			$post    = get_post( $object_id );

@@ -103,8 +103,15 @@ final class Purger implements Service {
 				break;
 			}
 
+			$progress = 0;
 			foreach ( $expired as $item_id ) {
-				$deleted += (int) $this->trash->delete( (int) $item_id );
+				$progress += (int) $this->trash->delete( (int) $item_id );
+			}
+
+			$deleted += $progress;
+			// Nothing in this batch could be deleted: the next query would return the same items.
+			if ( ! $progress ) {
+				break;
 			}
 		}
 

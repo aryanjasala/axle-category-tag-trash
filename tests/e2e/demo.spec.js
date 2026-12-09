@@ -32,11 +32,11 @@ test( 'demo: delete, undo, then restore from Axle Category & Tag Trash', async (
 			await expect( page.locator( `#tag-${ recipes }` ) ).toBeVisible();
 			await demo.pause( 1500 );
 
-			// Delete it again and restore it later from Tools > Axle Category & Tag Trash.
+			// Delete it again and restore it later from Tools > Category & Tag Trash.
 			const again = page.locator( `#tag-${ recipes }` );
 			await demo.moveTo( again.locator( '.row-title' ) );
 			await demo.click( again.locator( '.delete-tag' ), 300 );
-			await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Axle Category & Tag Trash (1)' );
+			await expect( page.locator( '.axle-category-tag-trash-note a' ) ).toHaveText( 'View Category & Tag Trash (1)' );
 			await demo.pause( 800 );
 			await demo.click( page.locator( '.axle-category-tag-trash-note a' ), 300 );
 

@@ -749,6 +749,18 @@ final class Merger implements Service {
 	}
 
 	/**
+	 * Every object a merge of a term would move, drafts and private posts included.
+	 *
+	 * `$term->count` only counts published posts, so the merge screen uses this to agree with the preview.
+	 *
+	 * @param \WP_Term $term The term.
+	 * @return int
+	 */
+	public function object_count( \WP_Term $term ): int {
+		return $this->count_objects( (int) $term->term_taxonomy_id );
+	}
+
+	/**
 	 * Objects attached to a term.
 	 *
 	 * @param int $tt_id Term taxonomy ID.

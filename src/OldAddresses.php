@@ -499,7 +499,7 @@ final class OldAddresses implements Service {
 		}
 
 		if ( 0 === strpos( $url, '/' ) && 0 !== strpos( $url, '//' ) ) {
-			$url = home_url( $url );
+			$url = $this->url_from_path( $url );
 		}
 
 		$url = esc_url_raw( $url, array( 'http', 'https' ) );
@@ -508,6 +508,28 @@ final class OldAddresses implements Service {
 		}
 
 		return $url;
+	}
+
+	/**
+	 * A full address for a path typed by a person.
+	 *
+	 * On a site in a folder, such as example.com/blog, "/news/" means the
+	 * site's own /blog/news/, but "/blog/news/" pasted from the address bar
+	 * already starts with the folder and must not get it twice.
+	 *
+	 * @param string $path Path starting with a slash.
+	 * @return string
+	 */
+	private function url_from_path( string $path ): string {
+		$home = wp_parse_url( home_url() );
+		$base = isset( $home['path'] ) ? rtrim( (string) $home['path'], '/' ) : '';
+
+		if ( '' !== $base && ( 0 === stripos( $path, $base . '/' ) || 0 === strcasecmp( $path, $base ) ) ) {
+			$root = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );
+			return $root . $path;
+		}
+
+		return home_url( $path );
 	}
 
 	/**

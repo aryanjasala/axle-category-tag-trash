@@ -50,6 +50,15 @@ final class Snapshotter implements Service {
 	private array $pending = array();
 
 	/**
+	 * Child terms WordPress moved up a level in this request, because their parent was deleted.
+	 *
+	 * Keyed by taxonomy, then child term ID: the deleted parent and where the child went.
+	 *
+	 * @var array<string, array<int, array{from: int, to: int}>>
+	 */
+	private array $moved = array();
+
+	/**
 	 * Sets up capture.
 	 *
 	 * @param Trash $trash Trashed terms.
@@ -86,6 +95,45 @@ final class Snapshotter implements Service {
 	}
 
 	/**
+	 * Name of the per-user transient that maps terms deleted over ajax to their trash items.
+	 *
+	 * The term screen asks for it after core deletes a term, so it only offers
+	 * Undo for a term that really went to the trash.
+	 *
+	 * @param int $user_id User ID.
+	 * @return string
+	 */
+	public static function kept_key( int $user_id ): string {
+		return 'axle_category_tag_trash_kept_' . $user_id;
+	}
+
+	/**
+	 * Trash item of a term the user deleted over ajax a moment ago, and forgets it.
+	 *
+	 * @param int    $user_id  User ID.
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @return int Trash item ID, or 0 when the term did not go to the trash.
+	 */
+	public static function take_kept( int $user_id, int $term_id, string $taxonomy ): int {
+		$kept = get_transient( self::kept_key( $user_id ) );
+		$key  = $taxonomy . ':' . $term_id;
+		if ( ! is_array( $kept ) || ! isset( $kept[ $key ] ) ) {
+			return 0;
+		}
+
+		$item_id = (int) $kept[ $key ];
+		unset( $kept[ $key ] );
+		if ( $kept ) {
+			set_transient( self::kept_key( $user_id ), $kept, 5 * MINUTE_IN_SECONDS );
+		} else {
+			delete_transient( self::kept_key( $user_id ) );
+		}
+
+		return $item_id;
+	}
+
+	/**
 	 * Records a term just before deletion.
 	 *
 	 * @param int    $term_id  Term ID.
@@ -112,9 +160,18 @@ final class Snapshotter implements Service {
 		}
 
 		$snapshot = $this->build( (int) $term_id, (string) $taxonomy );
-		if ( $snapshot ) {
-			$this->pending[ (int) $term_id ] = $snapshot;
+		if ( ! $snapshot ) {
+			return;
 		}
+
+		// Its parent was deleted earlier in this request, and WordPress moved it up a
+		// level on the way: keep the parent it really had, so a restore puts it back there.
+		$moved = $this->moved[ $snapshot->taxonomy ][ $snapshot->term_id ] ?? null;
+		if ( $moved && $snapshot->parent === $moved['to'] ) {
+			$snapshot->parent = $moved['from'];
+		}
+
+		$this->pending[ (int) $term_id ] = $snapshot;
 	}
 
 	/**
@@ -140,6 +197,14 @@ final class Snapshotter implements Service {
 		$user_id = get_current_user_id();
 
 		if ( $item_id ) {
+			// WordPress has just moved the children up to this term's parent.
+			foreach ( $snapshot->children as $child_id ) {
+				$this->moved[ $snapshot->taxonomy ][ $child_id ] = array(
+					'from' => $snapshot->term_id,
+					'to'   => $snapshot->children_moved_to(),
+				);
+			}
+
 			/**
 			 * Fires after a deleted term lands in Axle Category & Tag Trash.
 			 *
@@ -147,6 +212,14 @@ final class Snapshotter implements Service {
 			 * @param Snapshot $snapshot What was saved.
 			 */
 			do_action( 'axle_category_tag_trash_trashed', $item_id, $snapshot );
+		}
+
+		if ( $item_id && $user_id && wp_doing_ajax() && ! self::$quiet ) {
+			$kept = get_transient( self::kept_key( $user_id ) );
+			$kept = is_array( $kept ) ? $kept : array();
+
+			$kept[ $snapshot->taxonomy . ':' . $snapshot->term_id ] = $item_id;
+			set_transient( self::kept_key( $user_id ), array_slice( $kept, -50, null, true ), 5 * MINUTE_IN_SECONDS );
 		}
 
 		if ( $item_id && $user_id && is_admin() && ! wp_doing_ajax() && ! self::$quiet ) {
@@ -185,8 +258,9 @@ final class Snapshotter implements Service {
 		$snapshot->description      = $term->description;
 		$snapshot->path             = Redirects::enabled() && Redirects::supports( $taxonomy ) ? (string) Redirects::term_path( $term ) : '';
 		$snapshot->parent           = (int) $term->parent;
+		$snapshot->deleted_parent   = (int) $term->parent;
 		$snapshot->term_group       = (int) $term->term_group;
-		$snapshot->meta             = (array) get_term_meta( $term->term_id );
+		$snapshot->meta             = array_diff_key( (array) get_term_meta( $term->term_id ), array( Restorer::WAITING_META => true ) );
 		$snapshot->default_term     = $this->default_term( $taxonomy );
 		$snapshot->menu_items       = $this->menu_links( $snapshot->term_id, $taxonomy );
 		$snapshot->children         = array_map(
@@ -233,6 +307,18 @@ final class Snapshotter implements Service {
 			$after   = (int) end( $pairs )[0];
 			$fetched = count( $pairs );
 		} while ( self::BATCH === $fetched );
+
+		/**
+		 * Filters extra data kept with a deleted term, for plugins that store
+		 * things about a term outside term meta (a language, a translation group).
+		 *
+		 * Key it by your plugin, read it back from `$snapshot->extra` on the
+		 * axle_category_tag_trash_restored action, and put it back there.
+		 *
+		 * @param array<string, mixed> $extra Extra data. Default empty.
+		 * @param \WP_Term             $term  The term being deleted.
+		 */
+		$snapshot->extra = (array) apply_filters( 'axle_category_tag_trash_snapshot_extra', array(), $term );
 
 		return $snapshot;
 	}

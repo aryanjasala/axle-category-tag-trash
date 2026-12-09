@@ -11,6 +11,7 @@ use AryanX\Axle\CategoryTagTrash\Admin\TermScreen;
 use AryanX\Axle\CategoryTagTrash\Admin\TrashPage;
 use AryanX\Axle\CategoryTagTrash\Cli\Command;
 use AryanX\Axle\CategoryTagTrash\Health\SiteHealth;
+use AryanX\Axle\CategoryTagTrash\Integrations\Polylang;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -162,6 +163,7 @@ final class Plugin {
 			new TermScreen( $this->trash, $this->restorer ),
 			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
+			new Polylang(),
 		);
 
 		foreach ( $services as $service ) {
