@@ -4,7 +4,7 @@ Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.1.0
+Stable tag: 3.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,9 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 5. The Redirects tab.
 
 == Changelog ==
+
+= 3.1.1 =
+* Fix: rename the redirect-old --url flag
 
 = 3.1.0 =
 * Fix: meet WordPress.org guidelines and keep abilities read-only
