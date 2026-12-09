@@ -104,6 +104,10 @@ Only posts that still have exactly the default category plus the restored term l
 
 Use the `axle_category_tag_trash_supports_taxonomy` filter. Menus are never kept, because deleting a menu removes its items first.
 
+= Does a restored term keep its language on a multilingual site? =
+
+With Polylang, yes: a restored category or tag gets its language back and is linked to its translations again. Plugins that keep other data about a term outside term meta can keep it through a delete and a restore with the `axle_category_tag_trash_snapshot_extra` filter.
+
 = Does it work for a tag on thousands of posts? =
 
 Yes. The posts are saved in small chunks, so the trash stays light. A restore brings back the first 5,000 posts right away and the rest in the background, and `wp axle-category-tag-trash restore <id>` does it all in one go. Search plugins like ElasticPress are told about every post that gets its term back.
