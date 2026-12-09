@@ -15,7 +15,7 @@ function mu( php ) {
 	wpEval( `
 		$dir = ABSPATH . 'wp-content/mu-plugins';
 		if ( ! is_dir( $dir ) ) { mkdir( $dir ); }
-		file_put_contents( ${ file }, ${ JSON.stringify( '<?php ' + php ) } );
+		file_put_contents( ${ file }, base64_decode( '${ Buffer.from( '<?php ' + php ).toString( 'base64' ) }' ) );
 	` );
 }
 
