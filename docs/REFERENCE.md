@@ -61,19 +61,14 @@ add_filter( 'axle_category_tag_trash_retention_choices', fn( $days ) => array_me
 
 ## Abilities
 
-On WordPress 6.9 and later, Axle Category & Tag Trash registers [abilities](https://developer.wordpress.org/apis/abilities/), which AI agents find and run through the [MCP adapter](https://github.com/WordPress/mcp-adapter) and anything else through the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability. An agent that deleted the wrong category can put it back.
+On WordPress 6.9 and later, Axle Category & Tag Trash registers two read-only [abilities](https://developer.wordpress.org/apis/abilities/), which AI agents find through the [MCP adapter](https://github.com/WordPress/mcp-adapter) and anything else through the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability.
+
+No ability changes anything. Restoring, deleting for good, merging and redirects happen on the screens in wp-admin or with WP-CLI.
 
 | Ability | Does | Needs |
 | --- | --- | --- |
-| `axle-category-tag-trash/list` | Read-only. Trashed terms, newest first, with what a restore brings back and `merged_into` for merged terms. Input: `taxonomy`, `search`, `limit`, `page` | the Axle Category & Tag Trash capability, and `manage_terms` of the taxonomy. Taxonomies you cannot manage are left out of the items and the total, and asking for one is a 403 |
-| `axle-category-tag-trash/restore` | Restores trash item `id` with its posts, child terms and menu links. For a merged-away term it undoes the merge | the Axle Category & Tag Trash capability, and `manage_terms` and `edit_terms` of the term's taxonomy |
-| `axle-category-tag-trash/delete` | Deletes trash item `id` for good. Destructive, so the REST API runs it with `DELETE` | the Axle Category & Tag Trash capability, and `manage_terms` and `delete_terms` of the term's taxonomy |
-| `axle-category-tag-trash/preview-merge` | Read-only. What merging `source` into `target` would do: posts that move, posts that already have the target, child terms, menu links. Input: `taxonomy`, `source`, `target`, `children` | as `merge` |
-| `axle-category-tag-trash/merge` | Moves every post of `source` to `target` and trashes `source`. Destructive, but restoring the trash item undoes it. Returns `item_id` once done, or `done: false` while the rest runs in the background | the Axle Category & Tag Trash capability, `manage_terms`, `edit_terms` and `delete_terms` of the taxonomy, `delete_term` on the source and `edit_term` on the target |
-| `axle-category-tag-trash/list-redirects` | Read-only. Old term addresses that redirect, newest first, with `new_url`, `kind`, `hits` and `target_gone`. Input: `taxonomy`, `search`, `limit`, `page` | the Axle Category & Tag Trash capability, and `manage_terms` of the taxonomy. Taxonomies you cannot manage are left out, and asking for one is a 403 |
-| `axle-category-tag-trash/list-old-address-visits` | Read-only. Trashed terms whose old address got visits in the last seven days and does not redirect, most visited first. Input: `taxonomy`, `minimum`, `limit` | the Axle Category & Tag Trash capability, and `manage_terms` and `edit_terms` of the taxonomy. Others are left out |
-| `axle-category-tag-trash/redirect-old-address` | Adds a redirect from a trashed term's old address to a term (`term`) of the same taxonomy or an address on this site (`url`). Not destructive. Remove it with `remove-redirect` | the Axle Category & Tag Trash capability, and `manage_terms` and `edit_terms` of the term's taxonomy |
-| `axle-category-tag-trash/remove-redirect` | Stops the old address `path` (from `list-redirects`) from redirecting. Destructive, so the REST API runs it with `DELETE` | the Axle Category & Tag Trash capability, and `manage_terms` and `edit_terms` of the redirect's taxonomy |
+| `axle-category-tag-trash/list` | Trashed terms, newest first, with what a restore brings back and `merged_into` for merged terms. Input: `taxonomy`, `search`, `limit`, `page` | the Axle Category & Tag Trash capability, and `manage_terms` of the taxonomy when one is asked for. Without one, taxonomies you cannot manage are left out of the items and the total |
+| `axle-category-tag-trash/preview-merge` | What merging `source` into `target` would do: posts that move, posts that already have the target, child terms, menu links. Input: `taxonomy`, `source`, `target`, `children` | the Axle Category & Tag Trash capability, `manage_terms`, `edit_terms` and `delete_terms` of the taxonomy, `delete_term` on the source and `edit_term` on the target |
 
 ## WP-CLI
 

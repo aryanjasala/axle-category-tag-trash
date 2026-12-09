@@ -1,5 +1,6 @@
 // A user who manages tags and categories, but not a custom taxonomy with its own capabilities, must not
 // see, restore, delete or merge that taxonomy's terms: not on the screen, not through the Abilities API.
+// No ability changes anything, for anyone: an agent with an application password can only read.
 const { test, expect, wp, wpEval, logInAs, appPasswordClient } = require( './utils' );
 
 const TRASH = '/wp-admin/tools.php?page=axle-category-tag-trash';
@@ -104,7 +105,7 @@ add_action( "init", function () {
 		}
 	} );
 
-	test( 'abilities: list, restore, delete, preview and merge check the taxonomy too', async () => {
+	test( 'abilities: list and preview check the taxonomy too, and nothing can be changed', async () => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 
 		// Another tag in the trash for them to see.
@@ -123,40 +124,35 @@ add_action( "init", function () {
 			// The total never counts what they cannot see.
 			expect( listed.body.total ).toBe( trashItems( 'post_tag' ).length );
 
-			const brands = await client.call( 'GET', `${ path( 'list' ) }?input[taxonomy]=ctt_brand` );
-			expect( brands.status ).toBe( 403 );
-			expect( brands.body.code ).toBe( 'axle_category_tag_trash_forbidden' );
-
-			expect( ( await client.call( 'POST', path( 'restore' ), { input: { id: brandItem } } ) ).status ).toBe( 403 );
-			expect( ( await client.call( 'DELETE', `${ path( 'delete' ) }?input[id]=${ brandItem }` ) ).status ).toBe( 403 );
-			expect( trashItems( 'ctt_brand' ) ).toEqual( [ brandItem ] );
-
-			const input = { taxonomy: 'ctt_brand', source: brandA, target: brandB };
-			expect( ( await client.call( 'POST', path( 'merge' ), { input } ) ).status ).toBe( 403 );
+			expect( ( await client.call( 'GET', `${ path( 'list' ) }?input[taxonomy]=ctt_brand` ) ).status ).toBe( 403 );
 			expect( ( await client.call( 'GET', `${ path( 'preview-merge' ) }?input[taxonomy]=ctt_brand&input[source]=${ brandA }&input[target]=${ brandB }` ) ).status ).toBe( 403 );
-			expect( wp( 'term', 'get', 'ctt_brand', String( brandA ), '--field=name' ) ).toBe( 'Brand A' );
 
-			// Their own taxonomy works.
-			const merged = await client.call( 'POST', path( 'merge' ), { input: { taxonomy: 'post_tag', source: tagA, target: tagB } } );
-			expect( merged.status ).toBe( 200 );
-			expect( merged.body.done ).toBe( true );
-			expect( ( await client.call( 'POST', path( 'restore' ), { input: { id: merged.body.item_id } } ) ).status ).toBe( 200 );
+			// Their own taxonomy can be previewed.
+			const preview = await client.call( 'GET', `${ path( 'preview-merge' ) }?input[taxonomy]=post_tag&input[source]=${ tagA }&input[target]=${ tagB }` );
+			expect( preview.status ).toBe( 200 );
+			expect( preview.body ).toMatchObject( { source_id: tagA, target_id: tagB } );
+
+			// No ability restores, deletes or merges, not even in their own taxonomy.
+			expect( ( await client.call( 'POST', path( 'restore' ), { input: { id: listed.body.items[ 0 ].id } } ) ).status ).toBe( 404 );
+			expect( trashItems( 'post_tag' ) ).toEqual( [ listed.body.items[ 0 ].id ] );
+			expect( ( await client.call( 'POST', path( 'merge' ), { input: { taxonomy: 'post_tag', source: tagA, target: tagB } } ) ).status ).toBe( 404 );
+			expect( wp( 'term', 'get', 'post_tag', String( tagA ), '--field=name' ) ).toBe( 'Merge tag A' );
 		} finally {
 			await client.dispose();
 		}
 
-		// An administrator with the brand capabilities can restore the brand.
+		// Not for an administrator either.
 		const admin = await appPasswordClient( 'admin', 'e2e-admin-brands' );
 		try {
-			const restored = await admin.call( 'POST', path( 'restore' ), { input: { id: brandItem } } );
-			expect( restored.status ).toBe( 200 );
-			expect( wp( 'term', 'get', 'ctt_brand', String( brandTerm ), '--field=name' ) ).toBe( 'Acme brand' );
+			expect( ( await admin.call( 'POST', path( 'restore' ), { input: { id: brandItem } } ) ).status ).toBe( 404 );
+			expect( ( await admin.call( 'DELETE', `${ path( 'delete' ) }?input[id]=${ brandItem }` ) ).status ).toBe( 404 );
+			expect( trashItems( 'ctt_brand' ) ).toEqual( [ brandItem ] );
 		} finally {
 			await admin.dispose();
 		}
 	} );
 
-	test( 'redirects: the tab and the abilities only hold taxonomies the user may manage', async ( { browser } ) => {
+	test( 'redirects: the tab only holds taxonomies the user may manage, and no ability lists or removes them', async ( { browser } ) => {
 		wp( 'option', 'update', 'axle_category_tag_trash_redirects', JSON.stringify( {
 			'brand/old-acme': { taxonomy: 'ctt_brand', term: brandTerm, old_term: 0, kind: 'rename', created: 1000, chain: [] },
 			'tag/old-visible': { taxonomy: 'post_tag', term: tagTerm, old_term: 0, kind: 'rename', created: 2000, chain: [] },
@@ -174,12 +170,9 @@ add_action( "init", function () {
 		if ( 'yes' === wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ) ) {
 			const client = await appPasswordClient( 'tagger', 'e2e-tagger-redirects' );
 			try {
-				const listed = await client.call( 'GET', path( 'list-redirects' ) );
-				expect( listed.status ).toBe( 200 );
-				expect( listed.body.items.map( ( item ) => item.path ) ).toEqual( [ 'tag/old-visible' ] );
-				expect( ( await client.call( 'GET', `${ path( 'list-redirects' ) }?input[taxonomy]=ctt_brand` ) ).status ).toBe( 403 );
-				expect( ( await client.call( 'DELETE', `${ path( 'remove-redirect' ) }?input[path]=brand/old-acme` ) ).status ).toBe( 403 );
-				expect( wp( 'axle-category-tag-trash', 'redirects', 'list', '--format=ids' ) ).toContain( 'brand/old-acme' );
+				expect( ( await client.call( 'GET', path( 'list-redirects' ) ) ).status ).toBe( 404 );
+				expect( ( await client.call( 'DELETE', `${ path( 'remove-redirect' ) }?input[path]=tag/old-visible` ) ).status ).toBe( 404 );
+				expect( wp( 'axle-category-tag-trash', 'redirects', 'list', '--format=ids' ) ).toContain( 'tag/old-visible' );
 			} finally {
 				await client.dispose();
 			}

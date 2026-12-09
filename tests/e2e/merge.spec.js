@@ -264,7 +264,7 @@ test.describe( 'Merging terms', () => {
 		expect( range[ 1 ] - range[ 0 ] + 1 ).toBe( POSTS );
 	} );
 
-	test( 'abilities: preview is read-only, merge is destructive, and restore undoes it', async ( { rest } ) => {
+	test( 'abilities: preview is read-only, and merging stays in wp-admin and WP-CLI', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const source = term( 'post_tag', 'Agent merge source' );
 		const target = term( 'post_tag', 'Agent merge target' );
@@ -275,23 +275,23 @@ test.describe( 'Merging terms', () => {
 		const meta = ( await rest( 'GET', '/wp-abilities/v1/abilities?category=axle-category-tag-trash' ) ).body;
 		const annotations = ( name ) => meta.find( ( ability ) => ability.name === `axle-category-tag-trash/${ name }` ).meta.annotations;
 		expect( annotations( 'preview-merge' ) ).toMatchObject( { readonly: true } );
-		expect( annotations( 'merge' ) ).toMatchObject( { readonly: false, destructive: true } );
+		expect( meta.map( ( ability ) => ability.name ) ).not.toContain( 'axle-category-tag-trash/merge' );
 
 		const preview = await rest( 'GET', `${ path( 'preview-merge' ) }?${ input }` );
 		expect( preview.status ).toBe( 200 );
 		expect( preview.body ).toMatchObject( { objects: 1, already: 0, moving: 1, children: 0, source_id: source, target_id: target } );
 		expect( exists( 'post_tag', source ) ).toBe( true );
 
-		const merged = await rest( 'POST', path( 'merge' ), { input: { taxonomy: 'post_tag', source, target } } );
-		expect( merged.status ).toBe( 200 );
-		expect( merged.body ).toMatchObject( { done: true, moved: 1 } );
+		expect( ( await rest( 'POST', path( 'merge' ), { input: { taxonomy: 'post_tag', source, target } } ) ).status ).toBe( 404 );
+		expect( termsOf( p1, 'post_tag' ) ).toEqual( [ source ] );
+
+		wp( 'axle-category-tag-trash', 'merge', String( source ), String( target ), '--taxonomy=post_tag' );
 		expect( termsOf( p1, 'post_tag' ) ).toEqual( [ target ] );
 
 		const listed = await rest( 'GET', `${ path( 'list' ) }?input[taxonomy]=post_tag` );
 		expect( listed.body.items[ 0 ] ).toMatchObject( { name: 'Agent merge source', merged_into: target } );
 
-		const undone = await rest( 'POST', path( 'restore' ), { input: { id: merged.body.item_id } } );
-		expect( undone.status ).toBe( 200 );
+		wp( 'axle-category-tag-trash', 'restore', String( listed.body.items[ 0 ].id ) );
 		expect( termsOf( p1, 'post_tag' ) ).toEqual( [ source ] );
 
 		const same = await rest( 'GET', `${ path( 'preview-merge' ) }?input[taxonomy]=post_tag&input[source]=${ source }&input[target]=${ source }` );

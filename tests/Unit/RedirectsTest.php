@@ -7,13 +7,10 @@
 
 namespace AryanX\Axle\CategoryTagTrash\Tests\Unit;
 
-use AryanX\Axle\CategoryTagTrash\Abilities;
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\HitCounter;
-use AryanX\Axle\CategoryTagTrash\Merger;
 use AryanX\Axle\CategoryTagTrash\OldAddresses;
 use AryanX\Axle\CategoryTagTrash\Redirects;
-use AryanX\Axle\CategoryTagTrash\Restorer;
 use AryanX\Axle\CategoryTagTrash\Settings;
 use AryanX\Axle\CategoryTagTrash\Snapshot;
 use AryanX\Axle\CategoryTagTrash\Trash;
@@ -482,34 +479,6 @@ final class RedirectsTest extends TestCase {
 		$this->assertSame( 1, Redirects::find( array( 'search' => 'brand' ) )['total'] );
 	}
 
-	public function test_abilities_check_the_taxonomy_of_the_redirect(): void {
-		$this->options[ Redirects::OPTION ] = array(
-			'topics/brand-old' => array(
-				'taxonomy' => 'product_brand',
-				'term'     => 3,
-				'kind'     => Redirects::KIND_MERGE,
-				'created'  => 100,
-			),
-		);
-		$trash     = new Trash( new Settings() );
-		$abilities = new Abilities( $trash, new Restorer( $trash ), new Merger( $trash ), $this->redirects(), new OldAddresses( $trash, $this->redirects() ) );
-
-		$this->assertFalse( $abilities->can_remove_redirect( array( 'path' => 'topics/brand-old' ) ) );
-		$this->assertTrue( $abilities->can_remove_redirect( array( 'path' => 'topics/not-there' ) ), 'a missing redirect is reported by the ability' );
-
-		$result = $abilities->remove_redirect( array( 'path' => 'topics/brand-old' ) );
-		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertArrayHasKey( 'topics/brand-old', Redirects::all() );
-
-		$result = $abilities->list_redirects( array( 'taxonomy' => 'product_brand' ) );
-		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 0, $abilities->list_redirects( array() )['total'] );
-
-		$this->caps = array( 'manage_categories', 'manage_brands' );
-		$this->assertTrue( $abilities->can_remove_redirect( array( 'path' => 'topics/brand-old' ) ) );
-		$this->assertSame( array( 'removed' => true ), $abilities->remove_redirect( array( 'path' => 'topics/brand-old' ) ) );
-	}
-
 	public function test_access_for_redirects_needs_manage_and_edit_terms(): void {
 		$this->assertTrue( Access::can( 'category', Access::REDIRECTS ) );
 		$this->assertFalse( Access::can( 'product_brand', Access::REDIRECTS ) );
@@ -745,14 +714,9 @@ final class RedirectsTest extends TestCase {
 		$this->assertSame( 'axle_category_tag_trash_forbidden', $result->get_error_code() );
 		$this->assertSame( array(), Redirects::all() );
 
-		$trash     = new Trash( new Settings() );
-		$abilities = new Abilities( $trash, new Restorer( $trash ), new Merger( $trash ), $this->redirects(), $old );
-		$this->assertFalse( $abilities->can_redirect_old_address( array( 'id' => 31 ) ) );
-
 		$this->assertSame( array(), $old->visited( 1 ), 'no counts for a taxonomy the user may not change' );
 
 		$this->caps = array( 'manage_categories', 'manage_brands' );
-		$this->assertTrue( $abilities->can_redirect_old_address( array( 'id' => 31 ) ) );
 		$this->assertIsArray( $old->redirect( 31, array( 'term' => 3 ) ) );
 	}
 

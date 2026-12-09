@@ -160,7 +160,7 @@ final class Plugin {
 			$this->old_addresses,
 			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses ),
 			new TermScreen( $this->trash, $this->restorer ),
-			new Abilities( $this->trash, $this->restorer, $this->merger, $this->redirects, $this->old_addresses ),
+			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
 		);
 

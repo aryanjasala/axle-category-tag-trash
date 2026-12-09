@@ -126,7 +126,7 @@ test.describe( 'Old addresses of deleted terms', () => {
 		expect( ( await status( request, '/category/gone-roasting/' ) ).status ).toBe( 200 );
 	} );
 
-	test( 'WP-CLI, the abilities and Site Health work with old addresses', async () => {
+	test( 'WP-CLI and Site Health work with old addresses, and no ability changes them', async () => {
 		const gone = term( 'category', 'Gone grilling' );
 		const other = term( 'category', 'Moved grilling' );
 		wp( 'term', 'delete', 'category', String( gone ) );
@@ -145,11 +145,9 @@ test.describe( 'Old addresses of deleted terms', () => {
 		expect( health.description ).not.toContain( 'Gone grilling' );
 
 		if ( 'yes' === wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ) ) {
-			const visits = JSON.parse( wpEval( "wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/list-old-address-visits' )->execute( array( 'minimum' => 10 ) ) );" ) );
-			expect( visits.items[ 0 ].visits_week ).toBe( 40 );
-			const added = JSON.parse( wpEval( `wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/redirect-old-address' )->execute( array( 'id' => ${ item }, 'term' => ${ other } ) ) );` ) );
-			expect( added.path ).toBe( 'category/gone-grilling' );
-			wp( 'axle-category-tag-trash', 'redirects', 'remove', 'category/gone-grilling' );
+			const names = JSON.parse( wpEval( "echo wp_json_encode( array_values( array_map( function ( $ability ) { return $ability->get_name(); }, wp_get_abilities() ) ) );" ) );
+			expect( names ).not.toContain( 'axle-category-tag-trash/list-old-address-visits' );
+			expect( names ).not.toContain( 'axle-category-tag-trash/redirect-old-address' );
 		}
 
 		wp( 'axle-category-tag-trash', 'redirect-old', String( item ), `--term=${ other }` );

@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\OldAddresses;
+use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Snapshot;
 use AryanX\Axle\CategoryTagTrash\Trash;
 
@@ -69,16 +70,14 @@ final class TrashListTable extends \WP_List_Table {
 	 * @return string
 	 */
 	public function current_taxonomy(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter.
-		return isset( $_GET['taxonomy'] ) ? sanitize_key( wp_unslash( $_GET['taxonomy'] ) ) : '';
+		return Request::key( 'taxonomy' );
 	}
 
 	/**
 	 * Loads the items for the current page, tab and search.
 	 */
 	public function prepare_items(): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only search.
-		$search = isset( $_REQUEST['s'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['s'] ) ) : '';
+		$search = Request::text( 's' );
 		// Only taxonomies this user may manage, so the list, its counts and its pages never include the rest.
 		$found = $this->trash->find(
 			array(
@@ -338,7 +337,7 @@ final class TrashListTable extends \WP_List_Table {
 
 		return sprintf(
 			'%s<br><span class="axle-muted">%s</span>',
-			AxleUi::relative_time( $time ),
+			wp_kses_post( AxleUi::relative_time( $time ) ),
 			/* translators: %s: user name. */
 			esc_html( sprintf( __( 'by %s', 'axle-category-tag-trash' ), $deleter ? $deleter->display_name : __( 'WP-CLI or a script', 'axle-category-tag-trash' ) ) )
 		);
