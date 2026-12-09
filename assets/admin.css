@@ -59,6 +59,11 @@
 	margin-bottom: 4px;
 }
 
+/* Older admin styles drop the underline in some boxes; a link in a sentence needs one. */
+.actt-usage__list a {
+	text-decoration: underline;
+}
+
 .actt-usage__term {
 	margin-bottom: 0;
 }
