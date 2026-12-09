@@ -81,10 +81,12 @@ wp axle-category-tag-trash delete --all [--yes]
 wp axle-category-tag-trash redirects list [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
 wp axle-category-tag-trash redirects remove <old-path>...
 wp axle-category-tag-trash old-addresses [--min=<visits>] [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
-wp axle-category-tag-trash redirect-old <id> (--term=<term-id> | --url=<url>)
+wp axle-category-tag-trash redirect-old <id> (--term=<term-id> | --address=<address>)
 ```
 
 `redirects list` shows each old address as a path such as `topics/seo`, where it leads now, why, its hits and when it was made. `redirects remove` takes those paths. To redirect a term before you delete it, set its target with `wp term meta update <term-id> axle_category_tag_trash_redirect_to <target-term-id>`.
+
+`redirect-old` sends the old address of a deleted term to another term (`--term`) or to an address on this site (`--address`, such as `/blog/`). Up to 3.1.0 `--address` was `--url`, which WP-CLI keeps for itself, so that value never reached the command.
 
 `<id>` is the trash item ID from `wp axle-category-tag-trash list`, not the term ID. `restore` re-attaches every object in the same run, even for a term on a million posts, and also finishes a restore that is running in the background.
 

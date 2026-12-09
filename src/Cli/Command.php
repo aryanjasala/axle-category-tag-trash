@@ -371,13 +371,13 @@ final class Command {
 	 * [--term=<term-id>]
 	 * : Term in the same taxonomy to send visitors to.
 	 *
-	 * [--url=<url>]
-	 * : Address on this site to send visitors to, such as /blog/.
+	 * [--address=<address>]
+	 * : Address on this site to send visitors to, such as /blog/. Not --url, which WP-CLI keeps for itself: it picks the site the command runs on.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp axle-category-tag-trash redirect-old 31 --term=12
-	 *     wp axle-category-tag-trash redirect-old 31 --url=/blog/
+	 *     wp axle-category-tag-trash redirect-old 31 --address=/blog/
 	 *
 	 * @subcommand redirect-old
 	 *
@@ -385,7 +385,10 @@ final class Command {
 	 * @param array $assoc_args Named arguments.
 	 */
 	public function redirect_old( array $args, array $assoc_args ): void {
-		$target = isset( $assoc_args['url'] ) ? array( 'url' => (string) $assoc_args['url'] ) : array( 'term' => (int) ( $assoc_args['term'] ?? 0 ) );
+		if ( ! isset( $assoc_args['address'] ) && ! isset( $assoc_args['term'] ) ) {
+			\WP_CLI::error( 'Say where to send visitors: --term=<term-id> or --address=<address>. --url only picks the site the command runs on.' );
+		}
+		$target = isset( $assoc_args['address'] ) ? array( 'url' => (string) $assoc_args['address'] ) : array( 'term' => (int) ( $assoc_args['term'] ?? 0 ) );
 		$result = $this->old_addresses->redirect( (int) ( $args[0] ?? 0 ), $target, false );
 
 		if ( is_wp_error( $result ) ) {
