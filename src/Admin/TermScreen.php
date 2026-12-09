@@ -274,7 +274,7 @@ final class TermScreen implements Service {
 		}
 
 		printf(
-			'<div class="notice notice-success is-dismissible axle-category-tag-trash-undo"><p>%s <a href="%s" class="button button-small">%s</a></p></div>',
+			'<div class="notice notice-success is-dismissible axle-category-tag-trash-undo"><p>%s <a href="%s">%s</a></p></div>',
 			esc_html(
 				sprintf(
 					/* translators: %d: number of terms. */

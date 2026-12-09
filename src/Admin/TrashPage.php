@@ -345,12 +345,11 @@ final class TrashPage implements Service {
 				<?php if ( $table->current_taxonomy() ) : ?>
 					<input type="hidden" name="taxonomy" value="<?php echo esc_attr( $table->current_taxonomy() ); ?>">
 				<?php endif; ?>
-				<div class="axle-toolbar">
-					<?php $table->views(); ?>
-					<span class="axle-toolbar__end">
-						<?php $table->search_box( __( 'Search trash', 'axle-category-tag-trash' ), 'axle-category-tag-trash' ); ?>
-					</span>
-				</div>
+				<?php
+				// Core's order: the search box floats top right, beside the views.
+				$table->search_box( __( 'Search trash', 'axle-category-tag-trash' ), 'axle-category-tag-trash' );
+				$table->views();
+				?>
 				<div id="actt-bulk-confirm" class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="actt-bulk-confirm-text" hidden>
 					<p id="actt-bulk-confirm-text"><?php esc_html_e( 'Delete the selected terms for good? They leave the trash and cannot be restored. This cannot be undone.', 'axle-category-tag-trash' ); ?></p>
 					<div class="axle-actions">

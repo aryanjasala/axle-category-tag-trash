@@ -25,7 +25,8 @@
 	function showNotice( termId, taxonomy, name ) {
 		var $notice = $( '<div class="notice notice-success is-dismissible axle-category-tag-trash-undo"><p></p></div>' );
 		var $text = $( '<span></span>' ).text( format( settings.i18n.moved, name ) + ' ' );
-		var $button = $( '<button type="button" class="button button-small"></button>' ).text( settings.i18n.undo );
+		// Looks like core's Undo link; a button, because it restores over Ajax.
+		var $button = $( '<button type="button" class="button-link"></button>' ).text( settings.i18n.undo );
 
 		$notice.find( 'p' ).append( $text, $button );
 		$( '.axle-category-tag-trash-undo' ).remove();
