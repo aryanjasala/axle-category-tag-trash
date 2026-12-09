@@ -19,10 +19,11 @@ function mu( name, php ) {
 		wpEval( `@unlink( ${ file } );` );
 		return;
 	}
+	// Base64, so nothing in the code is read as PHP string syntax on the way.
 	wpEval( `
 		$dir = ABSPATH . 'wp-content/mu-plugins';
 		if ( ! is_dir( $dir ) ) { mkdir( $dir ); }
-		file_put_contents( ${ file }, ${ JSON.stringify( '<?php ' + php ) } );
+		file_put_contents( ${ file }, base64_decode( '${ Buffer.from( '<?php ' + php ).toString( 'base64' ) }' ) );
 	` );
 }
 
