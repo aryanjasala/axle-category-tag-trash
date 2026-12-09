@@ -402,7 +402,7 @@ final class TrashPage implements Service {
 				$table->views();
 				?>
 				<div id="actt-bulk-confirm" class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="actt-bulk-confirm-text" hidden>
-					<p id="actt-bulk-confirm-text"><?php esc_html_e( 'Delete the selected terms for good? They leave the trash and cannot be restored. This cannot be undone.', 'axle-category-tag-trash' ); ?></p>
+					<p id="actt-bulk-confirm-text"><?php esc_html_e( 'Delete the selected terms for good? They leave the trash. This cannot be undone.', 'axle-category-tag-trash' ); ?></p>
 					<div class="axle-actions">
 						<button type="button" class="button axle-button--danger actt-confirm-yes"><?php esc_html_e( 'Delete selected terms for good', 'axle-category-tag-trash' ); ?></button>
 						<button type="button" class="button-link actt-confirm-no"><?php esc_html_e( 'Cancel', 'axle-category-tag-trash' ); ?></button>
@@ -439,7 +439,7 @@ final class TrashPage implements Service {
 		?>
 		<section class="axle-card axle-card--danger">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Empty the trash', 'axle-category-tag-trash' ); ?></h2>
-			<p><?php esc_html_e( 'Deletes every term in the trash that you can manage, for good. Restore can no longer bring them back. This cannot be undone.', 'axle-category-tag-trash' ); ?></p>
+			<p><?php esc_html_e( 'Deletes every term in the trash that you can manage, for good. This cannot be undone.', 'axle-category-tag-trash' ); ?></p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-confirm-id="actt-empty-confirm">
 				<?php wp_nonce_field( self::ACTION . '_empty' ); ?>
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
@@ -450,7 +450,7 @@ final class TrashPage implements Service {
 						echo esc_html(
 							sprintf(
 								/* translators: %s: number of trashed terms. */
-								_n( 'Delete %s term for good? It cannot be restored afterwards. This cannot be undone.', 'Delete %s terms for good? They cannot be restored afterwards. This cannot be undone.', $count, 'axle-category-tag-trash' ),
+								_n( 'Delete %s term for good? This cannot be undone.', 'Delete %s terms for good? This cannot be undone.', $count, 'axle-category-tag-trash' ),
 								number_format_i18n( $count )
 							)
 						);

@@ -34,15 +34,15 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 ## Features
 
 - **Undo** right after a delete, on every term screen, for single and bulk deletes
-- **Before you delete, what still points at it**: Query Loops and Latest Posts blocks that filter by the term, navigation links, menu links, widgets and links to its address, in templates, patterns, posts and pages. Shown before a row or bulk delete, with a redirect for its address picked right there, and on the term's edit screen
-- **Merge terms**: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
-- **Undo a merge**: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
-- **Old term links keep working**: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
+- Before you delete, what still points at it: Query Loops and Latest Posts blocks that filter by the term, navigation links, menu links, widgets and links to its address, in templates, patterns, posts and pages. Shown before a row or bulk delete, with a redirect for its address picked right there, and on the term's edit screen
+- Merge terms: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
+- Undo a merge: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
+- Old term links keep working: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
 - **Redirects tab** on the same screen: old address, new address, why, since when and how many hits, with Remove and Undo. Redirects follow the term, so renaming twice never makes a chain
-- **Redirect on delete**: pick a term on the edit screen under "If this term is deleted", and the deleted term's address goes there
-- **Deleted terms that still get visits**: the trash row says "Old address visited 42 times this week" (people only, known bots skipped, no write on every request), with "Redirect its old address..." to send it to a term or an address on the site, and Undo. Site Health flags addresses that keep getting visits
+- Redirect on delete: pick a term on the edit screen under "If this term is deleted", and the deleted term's address goes there
+- Deleted terms that still get visits: the trash row says "Old address visited 42 times this week" (people only, known bots skipped, no write on every request), with "Redirect its old address..." to send it to a term or an address on the site, and Undo. Site Health flags addresses that keep getting visits
 - **Same ID** on restore, so navigation blocks, widgets and shortcodes that store the ID work again
-- **Everything comes back**: term meta, posts (in the same order), child terms and menu links in their menu position
+- Everything comes back: term meta, posts (in the same order), child terms and menu links in their menu position
 - Posts that only got **Uncategorized** because of the delete lose it again
 - **Tools > Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
 - Kept for **7, 30, 90 or 365 days** (a select at the top of the screen that saves when you change it), then a daily task deletes them for good

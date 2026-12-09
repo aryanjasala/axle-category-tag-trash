@@ -8,7 +8,7 @@ Stable tag: 3.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A trash for categories, tags and custom terms. Deleted a category by mistake? Restore it with its posts, child terms and menu links.
+A trash for categories, tags and custom terms. Restore a deleted term with its posts, child terms and menu links.
 
 == Description ==
 

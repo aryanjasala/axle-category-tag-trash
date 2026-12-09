@@ -168,7 +168,7 @@ final class TrashListTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Bulk actions.
+	 * Restore and Delete permanently, for the checked rows.
 	 *
 	 * @return array<string, string>
 	 */
@@ -279,7 +279,7 @@ final class TrashListTable extends \WP_List_Table {
 				esc_url( TrashPage::action_url( 'delete', array( $item_id ) ) ),
 				/* translators: %s: term name. */
 				esc_attr( sprintf( __( 'Delete "%s" for good?', 'axle-category-tag-trash' ), $snapshot->name ) ),
-				esc_attr( __( 'It leaves the trash and cannot be restored. This cannot be undone.', 'axle-category-tag-trash' ) ),
+				esc_attr( __( 'It leaves the trash. This cannot be undone.', 'axle-category-tag-trash' ) ),
 				esc_attr__( 'Delete permanently', 'axle-category-tag-trash' ),
 				esc_html__( 'Delete permanently', 'axle-category-tag-trash' )
 			);

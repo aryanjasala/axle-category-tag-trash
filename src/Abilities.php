@@ -77,7 +77,7 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Registers the abilities.
+	 * Registers the read-only list and preview-merge abilities.
 	 */
 	public function register_abilities(): void {
 		$this->ability(

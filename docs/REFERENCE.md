@@ -111,7 +111,7 @@ $plugin->restorer()->restore( $item_id );        // [ 'term_id' => n, 'notes' =>
 $plugin->restorer()->restore( $item_id, true );  // the same, with every object re-attached before it returns
 ```
 
-## How a merge works
+## Merges
 
 Merging `source` into `target`:
 
@@ -128,7 +128,7 @@ The address a term had is saved with its trash item. A visit that ends in a 404 
 
 With a persistent object cache a visit only raises a counter in the cache, and WP-Cron writes the counters once an hour. Without one, a visit writes at most once a minute per address, so a very busy address is counted as at least what is shown. Items trashed before this was added have no saved address and are not counted.
 
-## How old term links work
+## Old term links
 
 A redirect is recorded when:
 
@@ -145,7 +145,7 @@ It runs on `template_redirect` at priority 9, before WordPress guesses a post fo
 
 A redirect whose target term was deleted does nothing, and Site Health says so. It works again when the term is restored.
 
-## How a restore works
+## Restores
 
 The term is captured on `pre_delete_term`, before WordPress touches posts or child terms, and saved on `delete_term` once the delete has really happened.
 
