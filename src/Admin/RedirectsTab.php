@@ -252,11 +252,11 @@ final class RedirectsTab implements Service {
 								<?php endif; ?>
 							</td>
 							<td><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
-							<td><?php echo wp_kses_post( AxleUi::relative_time( $row['created'] ) ); ?></td>
+							<td><?php echo wp_kses( AxleUi::relative_time( $row['created'] ), Markup::time() ); ?></td>
 							<td>
 								<?php echo esc_html( number_format_i18n( $row['hits'] ) ); ?>
 								<?php if ( $row['last_hit'] ) : ?>
-									<br><span class="axle-muted"><?php echo wp_kses_post( AxleUi::relative_time( $row['last_hit'] ) ); ?></span>
+									<br><span class="axle-muted"><?php echo wp_kses( AxleUi::relative_time( $row['last_hit'] ), Markup::time() ); ?></span>
 								<?php endif; ?>
 							</td>
 							<td>

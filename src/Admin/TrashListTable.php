@@ -337,7 +337,7 @@ final class TrashListTable extends \WP_List_Table {
 
 		return sprintf(
 			'%s<br><span class="axle-muted">%s</span>',
-			wp_kses_post( AxleUi::relative_time( $time ) ),
+			wp_kses( AxleUi::relative_time( $time ), Markup::time() ),
 			/* translators: %s: user name. */
 			esc_html( sprintf( __( 'by %s', 'axle-category-tag-trash' ), $deleter ? $deleter->display_name : __( 'WP-CLI or a script', 'axle-category-tag-trash' ) ) )
 		);
