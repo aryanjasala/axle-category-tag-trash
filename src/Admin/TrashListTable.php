@@ -46,6 +46,13 @@ final class TrashListTable extends \WP_List_Table {
 	private array $snapshots = array();
 
 	/**
+	 * Old-address visits per trash item, read once per request.
+	 *
+	 * @var array<int, array|null>
+	 */
+	private array $old_address_stats = array();
+
+	/**
 	 * Sets up the table.
 	 *
 	 * @param Trash             $trash         Trashed terms.
@@ -196,7 +203,8 @@ final class TrashListTable extends \WP_List_Table {
 	}
 
 	/**
-	 * Name, slug, row actions and the details toggle.
+	 * Name, slug, notes and the details toggle. Row actions come from
+	 * handle_row_actions(), with core's one "Show more details" button.
 	 *
 	 * @param array{id: int, snapshot: Snapshot} $item Row.
 	 * @return string
@@ -204,46 +212,8 @@ final class TrashListTable extends \WP_List_Table {
 	protected function column_name( $item ): string {
 		$item_id  = (int) $item['id'];
 		$snapshot = $this->snapshots[ $item_id ];
-		$actions  = array();
-
-		$merge = $this->trash->merge_info( $item_id );
-
-		if ( taxonomy_exists( $snapshot->taxonomy ) && $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
-			$actions['restore'] = sprintf(
-				'<a href="%s" class="actt-restore">%s</a>',
-				esc_url( TrashPage::action_url( 'restore', array( $item_id ) ) ),
-				$merge ? esc_html__( 'Undo merge', 'axle-category-tag-trash' ) : esc_html__( 'Restore', 'axle-category-tag-trash' )
-			);
-		}
-		if ( $this->trash->user_can_manage( $snapshot, Access::DELETE ) ) {
-			$actions['delete'] = sprintf(
-				'<a href="%1$s" class="submitdelete actt-delete" data-title="%2$s" data-body="%3$s" data-yes="%4$s">%5$s</a>',
-				esc_url( TrashPage::action_url( 'delete', array( $item_id ) ) ),
-				/* translators: %s: term name. */
-				esc_attr( sprintf( __( 'Delete "%s" for good?', 'axle-category-tag-trash' ), $snapshot->name ) ),
-				esc_attr( __( 'It leaves the trash and cannot be restored. This cannot be undone.', 'axle-category-tag-trash' ) ),
-				esc_attr__( 'Delete permanently', 'axle-category-tag-trash' ),
-				esc_html__( 'Delete permanently', 'axle-category-tag-trash' )
-			);
-		}
-
-		$stats = $this->old_address( $snapshot, $item_id );
-
-		if ( $stats && '' === $stats['redirect'] && taxonomy_exists( $snapshot->taxonomy ) && Access::can( $snapshot->taxonomy, Access::REDIRECTS ) ) {
-			$actions['redirect'] = sprintf(
-				'<a href="%s" class="actt-redirect-old-link">%s</a>',
-				esc_url(
-					add_query_arg(
-						array(
-							'view' => 'redirect-old',
-							'item' => $item_id,
-						),
-						admin_url( 'tools.php?page=' . TrashPage::SLUG ) 
-					) 
-				),
-				esc_html__( 'Redirect its old address...', 'axle-category-tag-trash' )
-			);
-		}
+		$merge    = $this->trash->merge_info( $item_id );
+		$stats    = $this->old_address( $snapshot, $item_id );
 
 		$note = '';
 		if ( $stats && $stats['week'] ) {
@@ -270,13 +240,70 @@ final class TrashListTable extends \WP_List_Table {
 		}
 
 		return sprintf(
-			'<strong class="actt-name">%s</strong> <code class="actt-slug">%s</code>%s%s%s',
+			'<strong class="actt-name">%s</strong> <code class="actt-slug">%s</code>%s%s',
 			esc_html( $snapshot->name ),
 			esc_html( $snapshot->slug ),
 			$note,
-			$this->row_actions( $actions ),
 			$this->details( $snapshot, $merge )
 		);
+	}
+
+	/**
+	 * Row actions under the name, printed once per row. The keys become class
+	 * names, so none is one of core's (core colours "delete" by its class).
+	 *
+	 * @param array{id: int, snapshot: Snapshot} $item        Row.
+	 * @param string                             $column_name Column.
+	 * @param string                             $primary     Primary column.
+	 * @return string
+	 */
+	protected function handle_row_actions( $item, $column_name, $primary ) {
+		if ( $column_name !== $primary ) {
+			return '';
+		}
+
+		$item_id  = (int) $item['id'];
+		$snapshot = $this->snapshots[ $item_id ];
+		$actions  = array();
+
+		if ( taxonomy_exists( $snapshot->taxonomy ) && $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
+			$actions['restore'] = sprintf(
+				'<a href="%s" class="actt-restore">%s</a>',
+				esc_url( TrashPage::action_url( 'restore', array( $item_id ) ) ),
+				$this->trash->merge_info( $item_id ) ? esc_html__( 'Undo merge', 'axle-category-tag-trash' ) : esc_html__( 'Restore', 'axle-category-tag-trash' )
+			);
+		}
+		if ( $this->trash->user_can_manage( $snapshot, Access::DELETE ) ) {
+			$actions['delete_permanently'] = sprintf(
+				'<a href="%1$s" class="submitdelete axle-link--danger actt-delete" data-title="%2$s" data-body="%3$s" data-yes="%4$s">%5$s</a>',
+				esc_url( TrashPage::action_url( 'delete', array( $item_id ) ) ),
+				/* translators: %s: term name. */
+				esc_attr( sprintf( __( 'Delete "%s" for good?', 'axle-category-tag-trash' ), $snapshot->name ) ),
+				esc_attr( __( 'It leaves the trash and cannot be restored. This cannot be undone.', 'axle-category-tag-trash' ) ),
+				esc_attr__( 'Delete permanently', 'axle-category-tag-trash' ),
+				esc_html__( 'Delete permanently', 'axle-category-tag-trash' )
+			);
+		}
+
+		$stats = $this->old_address( $snapshot, $item_id );
+
+		if ( $stats && '' === $stats['redirect'] && taxonomy_exists( $snapshot->taxonomy ) && Access::can( $snapshot->taxonomy, Access::REDIRECTS ) ) {
+			$actions['redirect'] = sprintf(
+				'<a href="%s" class="actt-redirect-old-link">%s</a>',
+				esc_url(
+					add_query_arg(
+						array(
+							'view' => 'redirect-old',
+							'item' => $item_id,
+						),
+						admin_url( 'tools.php?page=' . TrashPage::SLUG )
+					)
+				),
+				esc_html__( 'Redirect its old address...', 'axle-category-tag-trash' )
+			);
+		}
+
+		return $this->row_actions( $actions );
 	}
 
 	/**
@@ -291,7 +318,12 @@ final class TrashListTable extends \WP_List_Table {
 			return null;
 		}
 
-		return OldAddresses::stats( $item_id, $snapshot );
+		// The name column and the row actions both ask; read it once per row.
+		if ( ! array_key_exists( $item_id, $this->old_address_stats ) ) {
+			$this->old_address_stats[ $item_id ] = OldAddresses::stats( $item_id, $snapshot );
+		}
+
+		return $this->old_address_stats[ $item_id ];
 	}
 
 	/**

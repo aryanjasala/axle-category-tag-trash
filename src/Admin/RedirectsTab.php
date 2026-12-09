@@ -206,15 +206,16 @@ final class RedirectsTab implements Service {
 		endif;
 		?>
 
-		<form method="get" class="axle-toolbar">
+		<form method="get">
 			<input type="hidden" name="page" value="<?php echo esc_attr( TrashPage::SLUG ); ?>">
 			<input type="hidden" name="view" value="redirects">
-			<span class="axle-toolbar__end">
+			<p class="search-box">
 				<label class="screen-reader-text" for="actt-redirect-search"><?php esc_html_e( 'Search redirects', 'axle-category-tag-trash' ); ?></label>
 				<input type="search" id="actt-redirect-search" name="s" value="<?php echo esc_attr( $search ); ?>">
 				<button type="submit" class="button"><?php esc_html_e( 'Search redirects', 'axle-category-tag-trash' ); ?></button>
-			</span>
+			</p>
 		</form>
+		<br class="clear">
 
 		<?php if ( ! $found['items'] ) : ?>
 			<div class="axle-empty">
@@ -227,10 +228,11 @@ final class RedirectsTab implements Service {
 		?>
 
 		<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Redirects', 'axle-category-tag-trash' ); ?>">
-			<table class="widefat striped actt-redirects">
+			<?php // Core's list-table markup: at 782 px and below the table folds to the old address, with a toggle for the rest. ?>
+			<table class="wp-list-table widefat striped table-view-list actt-redirects">
 				<thead>
 					<tr>
-						<th scope="col"><?php esc_html_e( 'Old address', 'axle-category-tag-trash' ); ?></th>
+						<th scope="col" class="column-primary"><?php esc_html_e( 'Old address', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'New address', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Why', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Since', 'axle-category-tag-trash' ); ?></th>
@@ -241,8 +243,8 @@ final class RedirectsTab implements Service {
 				<tbody id="the-list">
 					<?php foreach ( $found['items'] as $row ) : ?>
 						<tr>
-							<td><code class="actt-old"><?php echo esc_html( '/' . $row['path'] . '/' ); ?></code></td>
-							<td>
+							<td class="column-primary"><code class="actt-old"><?php echo esc_html( '/' . $row['path'] . '/' ); ?></code><?php AxleUi::toggle_row(); ?></td>
+							<td data-colname="<?php esc_attr_e( 'New address', 'axle-category-tag-trash' ); ?>">
 								<?php if ( $row['target_gone'] ) : ?>
 									<span class="axle-badge axle-badge--warning"><?php esc_html_e( 'Target deleted', 'axle-category-tag-trash' ); ?></span>
 									<span class="axle-muted"><?php esc_html_e( 'This address shows a 404 until the term comes back.', 'axle-category-tag-trash' ); ?></span>
@@ -251,15 +253,15 @@ final class RedirectsTab implements Service {
 									<br><code class="actt-new"><?php echo esc_html( (string) wp_parse_url( $row['new_url'], PHP_URL_PATH ) ); ?></code>
 								<?php endif; ?>
 							</td>
-							<td><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
-							<td><?php echo wp_kses( AxleUi::relative_time( $row['created'] ), Markup::time() ); ?></td>
-							<td>
+							<td data-colname="<?php esc_attr_e( 'Why', 'axle-category-tag-trash' ); ?>"><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
+							<td data-colname="<?php esc_attr_e( 'Since', 'axle-category-tag-trash' ); ?>"><?php echo wp_kses( AxleUi::relative_time( $row['created'] ), Markup::time() ); ?></td>
+							<td data-colname="<?php esc_attr_e( 'Hits', 'axle-category-tag-trash' ); ?>">
 								<?php echo esc_html( number_format_i18n( $row['hits'] ) ); ?>
 								<?php if ( $row['last_hit'] ) : ?>
 									<br><span class="axle-muted"><?php echo wp_kses( AxleUi::relative_time( $row['last_hit'] ), Markup::time() ); ?></span>
 								<?php endif; ?>
 							</td>
-							<td>
+							<td data-colname="<?php esc_attr_e( 'Remove', 'axle-category-tag-trash' ); ?>">
 								<?php if ( Access::can( $row['taxonomy'], Access::REDIRECTS ) ) : ?>
 									<a
 										class="button button-small actt-delete"

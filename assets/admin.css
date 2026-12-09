@@ -1,4 +1,5 @@
-/* Layout that only this plugin needs. Components come from axle-ui.css. */
+/* Layout that only this plugin needs. Components come from axle-ui.css.
+   Directions are logical, so the file serves right-to-left sites too. */
 
 .actt-page .column-taxonomy {
 	width: 14%;
@@ -29,7 +30,7 @@
 	margin: 6px 0 0;
 }
 
-/* Term list screens (Categories, Tags): the note under the table and the Undo button. */
+/* Term list screens (Categories, Tags): the note under the table. */
 
 .axle-category-tag-trash-note .dashicons {
 	font-size: 16px;
@@ -38,22 +39,12 @@
 	vertical-align: text-bottom;
 }
 
-.axle-category-tag-trash-undo .button {
-	margin-left: 6px;
-	vertical-align: baseline;
-}
-
-/* The shared danger button text (#d63638) is 4.4:1 on core's button background before WordPress 7.0. */
-.actt-page .button.axle-button--danger {
-	color: var(--axle-error-text);
-}
-
 /* Merge screen. */
 
 .actt-sources,
 .actt-notes {
 	margin: 0;
-	padding-left: 20px;
+	padding-inline-start: 20px;
 	list-style: disc;
 }
 
@@ -79,7 +70,8 @@
 
 .actt-spinner {
 	float: none;
-	margin: 0 4px 0 0;
+	margin: 0;
+	margin-inline-end: 4px;
 	vertical-align: middle;
 }
 
