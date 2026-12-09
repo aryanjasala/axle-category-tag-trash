@@ -158,6 +158,26 @@ test.describe( 'Old addresses of deleted terms', () => {
 		expect( wp( 'option', 'get', 'axle_category_tag_trash_old_paths', '--format=json' ) ).toBe( '[]' );
 	} );
 
+	test( 'WP-CLI redirects to an address on this site with --address, and asks for a target when there is none', async ( { request } ) => {
+		const gone = term( 'category', 'Gone smoking' );
+		wp( 'term', 'delete', 'category', String( gone ) );
+		const item = itemId( 'category' );
+
+		// --url is WP-CLI's own flag, so a command never sees it. Without --term or --address there is no target.
+		let refused = '';
+		try {
+			wp( 'axle-category-tag-trash', 'redirect-old', String( item ) );
+		} catch ( error ) {
+			refused = String( error.stderr );
+		}
+		expect( refused ).toContain( '--term=<term-id> or --address=<address>' );
+		expect( redirects() ).toEqual( [] );
+
+		wp( 'axle-category-tag-trash', 'redirect-old', String( item ), '--address=/blog/' );
+		expect( redirects().map( ( row ) => [ row.old, row.new ] ) ).toEqual( [ [ 'category/gone-smoking', expect.stringContaining( '/blog/' ) ] ] );
+		expect( await status( request, '/category/gone-smoking/' ) ).toEqual( { status: 301, location: expect.stringContaining( '/blog/' ) } );
+	} );
+
 	test( 'a person who may not change redirects of the taxonomy sees no visits and gets no redirect form', async ( { browser } ) => {
 		wpEval( `
 			$dir = ABSPATH . 'wp-content/mu-plugins';

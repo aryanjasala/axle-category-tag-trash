@@ -55,7 +55,7 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 * `wp axle-category-tag-trash restore <id>...`
 * `wp axle-category-tag-trash delete <id>...` or `wp axle-category-tag-trash delete --all`
 * `wp axle-category-tag-trash old-addresses --min=10` lists deleted terms whose old address gets visits
-* `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--url=/blog/`)
+* `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--address=/blog/`)
 * `wp axle-category-tag-trash redirects list` and `wp axle-category-tag-trash redirects remove <old-path>...`
 
 **Try it before you install.** [try.axlewp.com/axle-category-tag-trash](https://try.axlewp.com/axle-category-tag-trash) opens a private WordPress in your browser with this plugin and some demo content.
