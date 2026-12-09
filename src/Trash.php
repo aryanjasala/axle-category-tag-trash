@@ -74,7 +74,7 @@ final class Trash implements Service {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				'label'            => __( 'Axle Category & Tag Trash', 'axle-category-tag-trash' ),
+				'label'            => __( 'Category & Tag Trash', 'axle-category-tag-trash' ),
 				'public'           => false,
 				'show_ui'          => false,
 				'rewrite'          => false,
@@ -204,6 +204,44 @@ final class Trash implements Service {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Count of rows read once, during a restore.
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $item_id, $key ) );
+	}
+
+	/**
+	 * Taxonomy of each trash item, in one query.
+	 *
+	 * @param int[] $item_ids Trash item IDs.
+	 * @return array<int, string> Taxonomy name by item ID, in the given order. Items no longer in the trash are left out.
+	 */
+	public function taxonomies_of( array $item_ids ): array {
+		global $wpdb;
+
+		$found = array();
+		foreach ( array_chunk( array_values( array_filter( array_map( 'intval', $item_ids ) ) ), 1000 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are built from the chunk size.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT pm.post_id, pm.meta_value FROM {$wpdb->postmeta} pm
+					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id AND p.post_type = %s
+					WHERE pm.meta_key = %s AND pm.post_id IN ( {$placeholders} )",
+					array_merge( array( self::POST_TYPE, self::TAXONOMY_KEY ), $chunk )
+				),
+				ARRAY_N
+			);
+			// phpcs:enable
+			foreach ( $rows as $row ) {
+				$found[ (int) $row[0] ] = (string) $row[1];
+			}
+		}
+
+		$ordered = array();
+		foreach ( $item_ids as $item_id ) {
+			if ( isset( $found[ (int) $item_id ] ) ) {
+				$ordered[ (int) $item_id ] = $found[ (int) $item_id ];
+			}
+		}
+
+		return $ordered;
 	}
 
 	/**
@@ -371,7 +409,9 @@ final class Trash implements Service {
 	public function delete( int $item_id ): bool {
 		$snapshot = $this->get( $item_id );
 		if ( ! $snapshot ) {
-			return false;
+			// A damaged item (its snapshot unreadable) can never be restored: let it go,
+			// so the daily clean-up and Empty trash are not stuck on it.
+			return $this->remove( $item_id );
 		}
 
 		/**

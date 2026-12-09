@@ -28,6 +28,23 @@ final class Restorer implements Service {
 	public const HOOK = 'axle_category_tag_trash_restore_batch';
 
 	/**
+	 * Cron hook that restores the next items of a big bulk restore.
+	 */
+	public const QUEUE_HOOK = 'axle_category_tag_trash_restore_queue';
+
+	/**
+	 * Option that holds the items a big bulk restore still has to restore.
+	 */
+	public const QUEUE_OPTION = 'axle_category_tag_trash_restore_queue';
+
+	/**
+	 * Term meta on a restored term whose parent was still in the trash: the parent's original ID.
+	 *
+	 * When that parent is restored, the term moves back under it.
+	 */
+	public const WAITING_META = '_axle_category_tag_trash_waiting_parent';
+
+	/**
 	 * Seconds after which a background restore lock is treated as stale.
 	 */
 	private const LOCK_TTL = 600;
@@ -58,24 +75,52 @@ final class Restorer implements Service {
 	 */
 	public function register(): void {
 		add_action( self::HOOK, array( $this, 'continue_restore' ) );
+		add_action( self::QUEUE_HOOK, array( $this, 'run_queue' ) );
+		add_action( 'axle_category_tag_trash_deleted', array( $this, 'forget_waiting' ), 10, 2 );
 	}
 
 	/**
-	 * Restores several trash items.
+	 * Items a bulk restore handles in the request. The rest are restored in the background.
 	 *
-	 * @param int[] $item_ids Trash item IDs.
-	 * @return array{restored: int[], notes: string[], errors: string[]} Restored term IDs, notes and errors.
+	 * @return int
 	 */
-	public function restore_many( array $item_ids ): array {
+	public static function items_now(): int {
+		/**
+		 * Filters how many terms a bulk restore or Undo brings back during the request.
+		 * The rest are restored in the background through WP-Cron.
+		 *
+		 * @param int $items Default 50.
+		 */
+		return max( 1, (int) apply_filters( 'axle_category_tag_trash_restore_items_now', 50 ) );
+	}
+
+	/**
+	 * Restores several trash items, parents before their children.
+	 *
+	 * @param int[] $item_ids     Trash item IDs.
+	 * @param int   $now          Items to restore in this request at most; the rest go to the background. 0 restores them all.
+	 * @param bool  $check_access Whether to check the current user's rights for each item's taxonomy. The background run was checked when it was queued.
+	 * @return array{restored: int[], notes: string[], errors: string[], queued: int} Restored term IDs, notes, errors and items left for the background.
+	 */
+	public function restore_many( array $item_ids, int $now = 0, bool $check_access = true ): array {
 		$result = array(
 			'restored' => array(),
 			'notes'    => array(),
 			'errors'   => array(),
+			'queued'   => 0,
 		);
 
-		foreach ( $item_ids as $item_id ) {
-			$snapshot = $this->trash->get( (int) $item_id );
-			if ( $snapshot && ! $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
+		$snapshots = array();
+		foreach ( array_unique( array_map( 'intval', $item_ids ) ) as $item_id ) {
+			$snapshots[ $item_id ] = $this->trash->get( $item_id );
+		}
+
+		$done  = array();
+		$queue = array();
+		$spent = 0;
+		foreach ( self::parents_first( $snapshots ) as $item_id ) {
+			$snapshot = $snapshots[ $item_id ];
+			if ( $check_access && $snapshot && ! $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
 				$result['errors'][] = sprintf(
 					/* translators: %s: term name. */
 					__( 'You are not allowed to restore "%s".', 'axle-category-tag-trash' ),
@@ -84,17 +129,143 @@ final class Restorer implements Service {
 				continue;
 			}
 
-			$restored = $this->restore( (int) $item_id );
+			// Keep a big batch from timing out the request: one item always, then up
+			// to $now items or one batch of objects, whichever comes first.
+			if ( $now && $done && ( count( $done ) >= $now || $spent >= $this->batch_size() ) ) {
+				$queue[] = $item_id;
+				continue;
+			}
+
+			$restored = $this->restore( $item_id );
 			if ( is_wp_error( $restored ) ) {
 				$result['errors'][] = $restored->get_error_message();
 				continue;
 			}
 
+			$done[]               = array( $snapshot, $restored['term_id'] );
+			$spent               += $snapshot ? $snapshot->total_objects() : 0;
 			$result['restored'][] = $restored['term_id'];
 			$result['notes']      = array_merge( $result['notes'], $restored['notes'] );
 		}
 
+		// A child restored after its parent in this batch: the parent could not move it
+		// back under itself, because it was not there yet.
+		foreach ( $done as $pair ) {
+			if ( $pair[0] instanceof Snapshot ) {
+				$this->restore_children( $pair[0], (int) $pair[1] );
+			}
+		}
+
+		if ( $queue ) {
+			$this->queue( $queue );
+			$result['queued'] = count( $queue );
+		}
+
 		return $result;
+	}
+
+	/**
+	 * Orders trash items so a parent comes before its children, keeping the given order otherwise.
+	 *
+	 * @param array<int, Snapshot|null> $snapshots Snapshots by trash item ID.
+	 * @return int[] Trash item IDs.
+	 */
+	public static function parents_first( array $snapshots ): array {
+		$by_term = array();
+		foreach ( $snapshots as $item_id => $snapshot ) {
+			if ( $snapshot ) {
+				$by_term[ $snapshot->taxonomy . ':' . $snapshot->term_id ] = (int) $item_id;
+			}
+		}
+
+		// The item each item has to wait for: its parent, or the term that lists it as a child.
+		$after = array();
+		foreach ( $snapshots as $item_id => $snapshot ) {
+			if ( ! $snapshot ) {
+				continue;
+			}
+			$parent = $by_term[ $snapshot->taxonomy . ':' . $snapshot->parent ] ?? 0;
+			if ( $parent && $parent !== (int) $item_id ) {
+				$after[ (int) $item_id ] = $parent;
+			}
+			foreach ( $snapshot->children as $child_id ) {
+				$child = $by_term[ $snapshot->taxonomy . ':' . (int) $child_id ] ?? 0;
+				if ( $child && $child !== (int) $item_id && ! isset( $after[ $child ] ) ) {
+					$after[ $child ] = (int) $item_id;
+				}
+			}
+		}
+
+		$order = array();
+		$seen  = array();
+		$visit = static function ( int $item_id, int $depth ) use ( &$visit, &$order, &$seen, $after ): void {
+			if ( isset( $seen[ $item_id ] ) ) {
+				return;
+			}
+			$seen[ $item_id ] = true;
+			if ( isset( $after[ $item_id ] ) && $depth < 100 ) {
+				$visit( $after[ $item_id ], $depth + 1 );
+			}
+			$order[] = $item_id;
+		};
+
+		foreach ( array_keys( $snapshots ) as $item_id ) {
+			$visit( (int) $item_id, 0 );
+		}
+
+		return $order;
+	}
+
+	/**
+	 * Leaves trash items for the background, after the request restored what it could.
+	 *
+	 * @param int[] $item_ids Trash item IDs, already checked for the user's rights.
+	 */
+	private function queue( array $item_ids ): void {
+		$queued = get_option( self::QUEUE_OPTION, array() );
+		$queued = is_array( $queued ) ? array_map( 'intval', $queued ) : array();
+
+		update_option( self::QUEUE_OPTION, array_values( array_unique( array_merge( $queued, $item_ids ) ) ), false );
+
+		if ( ! wp_next_scheduled( self::QUEUE_HOOK ) ) {
+			wp_schedule_single_event( time(), self::QUEUE_HOOK );
+		}
+	}
+
+	/**
+	 * Cron callback: restores the next items of a big bulk restore.
+	 */
+	public function run_queue(): void {
+		$queued = get_option( self::QUEUE_OPTION, array() );
+		$queued = is_array( $queued ) ? array_map( 'intval', $queued ) : array();
+		$batch  = array_splice( $queued, 0, self::items_now() );
+
+		if ( $queued ) {
+			update_option( self::QUEUE_OPTION, $queued, false );
+		} else {
+			delete_option( self::QUEUE_OPTION );
+		}
+
+		if ( $batch ) {
+			// Each item's rights were checked when it was queued. Items restored or
+			// deleted since are skipped.
+			$this->restore_many( $batch, 0, false );
+		}
+
+		if ( $queued && ! wp_next_scheduled( self::QUEUE_HOOK ) ) {
+			wp_schedule_single_event( time(), self::QUEUE_HOOK );
+		}
+	}
+
+	/**
+	 * Number of items a big bulk restore still has to restore in the background.
+	 *
+	 * @return int
+	 */
+	public static function queued(): int {
+		$queued = get_option( self::QUEUE_OPTION, array() );
+
+		return is_array( $queued ) ? count( $queued ) : 0;
 	}
 
 	/**
@@ -105,11 +276,38 @@ final class Restorer implements Service {
 	 * @return array{term_id: int, notes: string[], background: bool}|\WP_Error
 	 */
 	public function restore( int $item_id, bool $finish_now = false ) {
+		// One restore of an item at a time: a double click on Undo, or the same
+		// Undo in two tabs, must not put the term back twice.
+		if ( ! $this->lock( $item_id ) ) {
+			$snapshot = $this->trash->get( $item_id );
+			/* translators: %s: term name. */
+			return new \WP_Error( 'axle_category_tag_trash_busy', sprintf( __( '"%s" is already being restored.', 'axle-category-tag-trash' ), $snapshot ? $snapshot->name : '#' . $item_id ) );
+		}
+
+		try {
+			return $this->restore_locked( $item_id, $finish_now );
+		} finally {
+			$this->unlock( $item_id );
+		}
+	}
+
+	/**
+	 * Puts a trashed term back, once the item's lock is taken.
+	 *
+	 * @param int  $item_id    Trash item ID.
+	 * @param bool $finish_now Re-attach every object in this request.
+	 * @return array{term_id: int, notes: string[], background: bool}|\WP_Error
+	 */
+	private function restore_locked( int $item_id, bool $finish_now ) {
 		global $wpdb;
+
+		// Another request may have restored it while this one waited: read it fresh.
+		wp_cache_delete( $item_id, 'posts' );
+		wp_cache_delete( $item_id, 'post_meta' );
 
 		$snapshot = $this->trash->get( $item_id );
 		if ( ! $snapshot ) {
-			return new \WP_Error( 'axle_category_tag_trash_missing', __( 'That term is no longer in Axle Category & Tag Trash.', 'axle-category-tag-trash' ) );
+			return new \WP_Error( 'axle_category_tag_trash_missing', __( 'That term is no longer in Category & Tag Trash.', 'axle-category-tag-trash' ) );
 		}
 
 		if ( $this->trash->is_restoring( $item_id ) ) {
@@ -132,12 +330,20 @@ final class Restorer implements Service {
 			);
 		}
 
-		$notes  = array();
-		$parent = $snapshot->parent;
+		$notes   = array();
+		$parent  = $snapshot->parent;
+		$waiting = 0;
 		if ( $parent && ! term_exists( $parent, $taxonomy ) ) {
+			if ( $this->trash->find_latest_for_term( $parent, $taxonomy ) ) {
+				// The parent is in the trash too: it takes this term back when it is restored.
+				$waiting = $parent;
+				/* translators: %s: term name. */
+				$notes[] = sprintf( __( '"%s" is at the top level for now, because its parent is still in the trash. Restore the parent and it moves back underneath.', 'axle-category-tag-trash' ), $snapshot->name );
+			} else {
+				/* translators: %s: term name. */
+				$notes[] = sprintf( __( '"%s" was restored at the top level because its parent no longer exists.', 'axle-category-tag-trash' ), $snapshot->name );
+			}
 			$parent = 0;
-			/* translators: %s: term name. */
-			$notes[] = sprintf( __( '"%s" was restored at the top level because its parent no longer exists.', 'axle-category-tag-trash' ), $snapshot->name );
 		}
 
 		$slug = $snapshot->slug;
@@ -194,14 +400,21 @@ final class Restorer implements Service {
 		$tt_id = $taxonomy_row['term_taxonomy_id'] ?? (int) $wpdb->insert_id;
 
 		foreach ( $snapshot->meta as $key => $values ) {
+			if ( self::WAITING_META === (string) $key ) {
+				continue;
+			}
 			foreach ( (array) $values as $value ) {
 				add_term_meta( $term_id, wp_slash( (string) $key ), wp_slash( maybe_unserialize( $value ) ) );
 			}
+		}
+		if ( $waiting ) {
+			add_term_meta( $term_id, self::WAITING_META, (string) $waiting, true );
 		}
 
 		clean_term_cache( $term_id, $taxonomy );
 
 		$this->restore_children( $snapshot, $term_id );
+		$this->adopt_waiting( $snapshot, $term_id );
 		if ( $this->restore_menu_links( $snapshot, $term_id ) < count( $snapshot->menu_items ) ) {
 			/* translators: %s: term name. */
 			$notes[] = sprintf( __( 'Some menu links to "%s" were not restored because their menu no longer exists.', 'axle-category-tag-trash' ), $snapshot->name );
@@ -296,7 +509,7 @@ final class Restorer implements Service {
 	}
 
 	/**
-	 * Finishes a background restore in this request. Used by WP-CLI.
+	 * Finishes a background restore in this request. Used by WP-CLI. The caller holds the item's lock.
 	 *
 	 * @param int      $item_id  Trash item ID.
 	 * @param Snapshot $snapshot The item's snapshot.
@@ -308,16 +521,11 @@ final class Restorer implements Service {
 			return new \WP_Error( 'axle_category_tag_trash_state', __( 'The background restore lost its place. Delete the trash item and restore the term by hand.', 'axle-category-tag-trash' ) );
 		}
 
-		if ( ! $this->lock( $item_id ) ) {
-			/* translators: %s: term name. */
-			return new \WP_Error( 'axle_category_tag_trash_busy', sprintf( __( '"%s" is being restored by another process right now.', 'axle-category-tag-trash' ), $snapshot->name ) );
-		}
-
+		// restore() holds the item's lock, so no cron run overlaps this.
 		wp_clear_scheduled_hook( self::HOOK, array( $item_id ) );
 		$object_ids = array();
 		$this->run_batches( $item_id, $snapshot, $state, PHP_INT_MAX, $object_ids );
 		$this->finish( $item_id, $snapshot, $state );
-		$this->unlock( $item_id );
 
 		return array(
 			'term_id'    => (int) $state['term_id'],
@@ -665,14 +873,24 @@ final class Restorer implements Service {
 	 * @return bool Whether the lock was taken.
 	 */
 	private function lock( int $item_id ): bool {
+		global $wpdb;
+
 		$name = 'axle_category_tag_trash_lock_' . $item_id;
-		if ( add_option( $name, time(), '', false ) ) {
+
+		// INSERT IGNORE is atomic, unlike add_option(), so two requests that arrive
+		// together cannot both take the lock. Core's upgrader locks work the same way.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock must not come from a cache.
+		if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'off' )", $name, (string) time() ) ) ) {
+			wp_cache_delete( $name, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
 			return true;
 		}
 
-		if ( time() - (int) get_option( $name ) > self::LOCK_TTL ) {
-			delete_option( $name );
-			return add_option( $name, time(), '', false );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock must not come from a cache.
+		$since = (int) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+		if ( $since && time() - $since > self::LOCK_TTL ) {
+			$this->unlock( $item_id );
+			return $this->lock( $item_id );
 		}
 
 		return false;
@@ -684,7 +902,12 @@ final class Restorer implements Service {
 	 * @param int $item_id Trash item ID.
 	 */
 	private function unlock( int $item_id ): void {
-		delete_option( 'axle_category_tag_trash_lock_' . $item_id );
+		global $wpdb;
+
+		$name = 'axle_category_tag_trash_lock_' . $item_id;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The lock row, see lock().
+		$wpdb->delete( $wpdb->options, array( 'option_name' => $name ) );
+		wp_cache_delete( $name, 'options' );
 	}
 
 	/**
@@ -697,11 +920,54 @@ final class Restorer implements Service {
 	 * @param int      $term_id  Restored term ID.
 	 */
 	private function restore_children( Snapshot $snapshot, int $term_id ): void {
+		$moved_to = $snapshot->children_moved_to();
+
 		foreach ( $snapshot->children as $child_id ) {
-			$child = get_term( $child_id, $snapshot->taxonomy );
-			if ( $child instanceof \WP_Term && (int) $child->parent === $snapshot->parent ) {
-				wp_update_term( $child_id, $snapshot->taxonomy, array( 'parent' => $term_id ) );
+			$child = get_term( (int) $child_id, $snapshot->taxonomy );
+			if ( $child instanceof \WP_Term && (int) $child->parent === $moved_to && (int) $child->term_id !== $term_id ) {
+				wp_update_term( (int) $child_id, $snapshot->taxonomy, array( 'parent' => $term_id ) );
 			}
+		}
+	}
+
+	/**
+	 * Moves terms that were restored while this one was still in the trash back under it.
+	 *
+	 * @param Snapshot $snapshot Trashed term, now restored.
+	 * @param int      $term_id  Restored term ID.
+	 */
+	private function adopt_waiting( Snapshot $snapshot, int $term_id ): void {
+		$waiting = get_terms(
+			array(
+				'taxonomy'   => $snapshot->taxonomy,
+				'hide_empty' => false,
+				'fields'     => 'id=>parent',
+				// Only set on terms restored while their parent was in the trash, so the list is short.
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_key'   => self::WAITING_META,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'meta_value' => (string) $snapshot->term_id,
+			)
+		);
+
+		foreach ( is_array( $waiting ) ? $waiting : array() as $child_id => $parent ) {
+			delete_term_meta( (int) $child_id, self::WAITING_META );
+			// Left alone if someone gave it another parent in the meantime.
+			if ( 0 === (int) $parent && (int) $child_id !== $term_id ) {
+				wp_update_term( (int) $child_id, $snapshot->taxonomy, array( 'parent' => $term_id ) );
+			}
+		}
+	}
+
+	/**
+	 * Lets go of terms waiting for a parent that was deleted for good.
+	 *
+	 * @param int   $item_id  Trash item ID.
+	 * @param mixed $snapshot The deleted term, a Snapshot.
+	 */
+	public function forget_waiting( $item_id, $snapshot ): void {
+		if ( $snapshot instanceof Snapshot ) {
+			delete_metadata( 'term', 0, self::WAITING_META, (string) $snapshot->term_id, true );
 		}
 	}
 

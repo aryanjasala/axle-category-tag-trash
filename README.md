@@ -19,7 +19,7 @@
 <p align="center">A trash for WordPress categories, tags and custom terms. Undo a delete in one click, or restore it later with its posts, child terms and menu links.</p>
 
 <p align="center">
-  <img src=".github/media/demo.gif" alt="Deleting a category, taking it back with Undo, then restoring it later from Tools > Axle Category & Tag Trash" width="880">
+  <img src=".github/media/demo.gif" alt="Deleting a category, taking it back with Undo, then restoring it later from Tools > Category & Tag Trash" width="880">
 </p>
 
 ---
@@ -43,7 +43,7 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 - **Same ID** on restore, so navigation blocks, widgets and shortcodes that store the ID work again
 - **Everything comes back**: term meta, posts (in the same order), child terms and menu links in their menu position
 - Posts that only got **Uncategorized** because of the delete lose it again
-- **Tools > Axle Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
+- **Tools > Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
 - Kept for **7, 30, 90 or 365 days** (a select at the top of the screen that saves when you change it), then a daily task deletes them for good
 - Big merges and restores run in batches in the background, with a progress bar
 - Each taxonomy's own capabilities decide who sees, restores, deletes or merges its terms

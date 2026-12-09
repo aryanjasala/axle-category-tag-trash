@@ -252,9 +252,13 @@
           "delete",
           "post_tag",
           "{t}"
+        ],
+        [
+          "eval",
+          "set_transient( 'axle_category_tag_trash_msg_' . get_user_by( 'login', 'admin' )->ID . '_a11yerror', array( 'notes' => array(), 'errors' => array( 'You are not allowed to restore \"Acme\".' ) ), 300 );"
         ]
       ],
-      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&actt_errors[]=You%20are%20not%20allowed%20to%20restore%20%22Acme%22.",
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&actt_msg=a11yerror",
       "cleanup": [
         [
           "axle-category-tag-trash",
@@ -671,7 +675,13 @@
     },
     {
       "name": "Tools > Category & Tag Trash > Redirects with an error notice",
-      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=redirects&actt_redirect_error=There%20is%20nothing%20to%20undo."
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=redirects&actt_msg=a11yerror",
+      "setup": [
+        [
+          "eval",
+          "set_transient( 'axle_category_tag_trash_msg_' . get_user_by( 'login', 'admin' )->ID . '_a11yerror', array( 'notes' => array(), 'errors' => array( 'There is nothing to undo.' ) ), 300 );"
+        ]
+      ]
     },
     {
       "name": "Category edit screen with the if deleted field",

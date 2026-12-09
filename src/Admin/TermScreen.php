@@ -29,6 +29,7 @@ defined( 'ABSPATH' ) || exit;
 final class TermScreen implements Service {
 
 	private const AJAX_UNDO = 'axle_category_tag_trash_undo';
+	private const AJAX_KEPT = 'axle_category_tag_trash_kept';
 
 	/**
 	 * Trashed terms.
@@ -63,10 +64,11 @@ final class TermScreen implements Service {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_action( 'admin_notices', array( $this, 'bulk_undo_notice' ) );
 		add_action( 'wp_ajax_' . self::AJAX_UNDO, array( $this, 'ajax_undo' ) );
+		add_action( 'wp_ajax_' . self::AJAX_KEPT, array( $this, 'ajax_kept' ) );
 	}
 
 	/**
-	 * Adds the Axle Category & Tag Trash link, and the merge actions, to each supported term list.
+	 * Adds the Category & Tag Trash link, and the merge actions, to each supported term list.
 	 */
 	public function add_table_notes(): void {
 		foreach ( get_taxonomies( array( 'show_ui' => true ) ) as $taxonomy ) {
@@ -151,7 +153,7 @@ final class TermScreen implements Service {
 	}
 
 	/**
-	 * Prints a link to Axle Category & Tag Trash below the terms table.
+	 * Prints a link to Category & Tag Trash below the terms table.
 	 *
 	 * @param string $taxonomy Taxonomy of the screen.
 	 */
@@ -167,7 +169,7 @@ final class TermScreen implements Service {
 			esc_html(
 				sprintf(
 					/* translators: %d: number of days. */
-					_n( 'Anything deleted here stays in Axle Category & Tag Trash for %d day.', 'Anything deleted here stays in Axle Category & Tag Trash for %d days.', $this->trash->settings()->retention_days(), 'axle-category-tag-trash' ),
+					_n( 'Anything deleted here stays in Category & Tag Trash for %d day.', 'Anything deleted here stays in Category & Tag Trash for %d days.', $this->trash->settings()->retention_days(), 'axle-category-tag-trash' ),
 					$this->trash->settings()->retention_days()
 				)
 			),
@@ -175,7 +177,7 @@ final class TermScreen implements Service {
 			esc_html(
 				sprintf(
 					/* translators: %d: number of trashed terms. */
-					_n( 'View Axle Category & Tag Trash (%d)', 'View Axle Category & Tag Trash (%d)', $count, 'axle-category-tag-trash' ),
+					_n( 'View Category & Tag Trash (%d)', 'View Category & Tag Trash (%d)', $count, 'axle-category-tag-trash' ),
 					$count
 				)
 			)
@@ -198,11 +200,15 @@ final class TermScreen implements Service {
 			'axle-category-tag-trash-term-screen',
 			'axleCategoryTagTrashScreen',
 			array(
-				'action' => self::AJAX_UNDO,
-				'nonce'  => wp_create_nonce( self::AJAX_UNDO ),
-				'i18n'   => array(
+				'action'     => self::AJAX_UNDO,
+				'nonce'      => wp_create_nonce( self::AJAX_UNDO ),
+				'keptAction' => self::AJAX_KEPT,
+				'keptNonce'  => wp_create_nonce( self::AJAX_KEPT ),
+				'i18n'       => array(
 					/* translators: %s: term name. */
-					'moved'     => __( '"%s" moved to Axle Category & Tag Trash.', 'axle-category-tag-trash' ),
+					'moved'     => __( '"%s" moved to Category & Tag Trash.', 'axle-category-tag-trash' ),
+					/* translators: %s: term name. */
+					'gone'      => __( '"%s" was deleted for good. It did not go to the trash, so it cannot be restored.', 'axle-category-tag-trash' ),
 					'undo'      => __( 'Undo', 'axle-category-tag-trash' ),
 					'restoring' => __( 'Restoring…', 'axle-category-tag-trash' ),
 					/* translators: %s: term name. */
@@ -216,18 +222,45 @@ final class TermScreen implements Service {
 	}
 
 	/**
+	 * Says whether the term the user just deleted over ajax went to the trash.
+	 *
+	 * Core answers its own delete request with "1" either way, so the screen
+	 * asks here before it offers Undo.
+	 */
+	public function ajax_kept(): void {
+		check_ajax_referer( self::AJAX_KEPT );
+
+		$term_id  = isset( $_POST['term_id'] ) ? absint( $_POST['term_id'] ) : 0;
+		$taxonomy = isset( $_POST['taxonomy'] ) ? sanitize_key( wp_unslash( $_POST['taxonomy'] ) ) : '';
+		$object   = get_taxonomy( $taxonomy );
+
+		// The person just deleted a term of this taxonomy, so they may delete its terms.
+		if ( ! $object || ! current_user_can( $object->cap->delete_terms ) ) {
+			wp_send_json_error( array( 'message' => __( 'Sorry, you are not allowed to do that.', 'axle-category-tag-trash' ) ), 403 );
+		}
+
+		$item_id = Snapshotter::take_kept( get_current_user_id(), $term_id, $taxonomy );
+
+		wp_send_json_success(
+			array(
+				'kept' => (bool) $item_id,
+				'item' => $item_id,
+				'undo' => $item_id && Access::can( $taxonomy, Access::RESTORE ),
+			)
+		);
+	}
+
+	/**
 	 * Restores the term deleted over ajax a moment ago.
 	 */
 	public function ajax_undo(): void {
 		check_ajax_referer( self::AJAX_UNDO );
 
-		$term_id  = isset( $_POST['term_id'] ) ? absint( $_POST['term_id'] ) : 0;
-		$taxonomy = isset( $_POST['taxonomy'] ) ? sanitize_key( wp_unslash( $_POST['taxonomy'] ) ) : '';
-		$item_id  = $this->trash->find_latest_for_term( $term_id, $taxonomy );
+		$item_id  = isset( $_POST['item'] ) ? absint( $_POST['item'] ) : 0;
 		$snapshot = $item_id ? $this->trash->get( $item_id ) : null;
 
 		if ( ! $snapshot ) {
-			wp_send_json_error( array( 'message' => __( 'That term is no longer in Axle Category & Tag Trash.', 'axle-category-tag-trash' ) ), 404 );
+			wp_send_json_error( array( 'message' => __( 'That term is no longer in Category & Tag Trash.', 'axle-category-tag-trash' ) ), 404 );
 		}
 
 		if ( ! $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
@@ -261,8 +294,12 @@ final class TermScreen implements Service {
 		$item_ids = array_filter( array_map( 'intval', (array) get_transient( Snapshotter::undo_key( $user_id ) ) ) );
 		delete_transient( Snapshotter::undo_key( $user_id ) );
 
-		// Display-only values set by our own redirect after Undo.
-		TrashPage::print_restored_notice( Request::ids( 'actt_restored' ), Request::texts( 'actt_notes' ) );
+		// Term IDs set by our own redirect after Undo; any notes wait in a per-user transient.
+		TrashPage::print_restored_notice( Request::ids( 'actt_restored' ), Messages::take()['notes'] );
+
+		// Terms of a taxonomy that is gone (a WooCommerce attribute deleted with all its
+		// terms) cannot be restored, so they are not offered.
+		$item_ids = array_keys( array_filter( $this->trash->taxonomies_of( $item_ids ), 'taxonomy_exists' ) );
 
 		if ( ! $item_ids ) {
 			return;
@@ -277,12 +314,14 @@ final class TermScreen implements Service {
 			'<div class="notice notice-success is-dismissible axle-category-tag-trash-undo"><p>%s <a href="%s">%s</a></p></div>',
 			esc_html(
 				sprintf(
-					/* translators: %d: number of terms. */
-					_n( '%d term moved to Axle Category & Tag Trash.', '%d terms moved to Axle Category & Tag Trash.', count( $item_ids ), 'axle-category-tag-trash' ),
-					count( $item_ids )
+					/* translators: %s: number of terms. */
+					_n( '%s term moved to Category & Tag Trash.', '%s terms moved to Category & Tag Trash.', count( $item_ids ), 'axle-category-tag-trash' ),
+					number_format_i18n( count( $item_ids ) )
 				)
 			),
-			esc_url( TrashPage::action_url( 'restore', $item_ids, $back ) ),
+			// The link carries a short key, not every ID: a bulk delete of thousands of
+			// terms would make an address too long for the web server.
+			esc_url( TrashPage::undo_url( TrashPage::stash_batch( $user_id, $item_ids ), $back ) ),
 			esc_html__( 'Undo', 'axle-category-tag-trash' )
 		);
 	}
