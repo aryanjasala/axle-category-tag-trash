@@ -719,12 +719,9 @@ final class Redirects implements Service {
 		}
 
 		// Keep tracking parameters such as utm_source.
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Parsed and cleaned below.
-		$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) $_SERVER['QUERY_STRING'] : '';
-		if ( '' !== $query ) {
-			parse_str( $query, $args );
-			$args = array_map( 'sanitize_text_field', array_filter( wp_unslash( $args ), 'is_scalar' ) );
-			$url  = add_query_arg( array_map( 'rawurlencode', $args ), $url );
+		$args = Request::scalars();
+		if ( $args ) {
+			$url = add_query_arg( array_map( 'rawurlencode', $args ), $url );
 		}
 
 		/**

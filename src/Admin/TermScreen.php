@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Merger;
+use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Restorer;
 use AryanX\Axle\CategoryTagTrash\Service;
 use AryanX\Axle\CategoryTagTrash\Snapshotter;
@@ -260,11 +261,8 @@ final class TermScreen implements Service {
 		$item_ids = array_filter( array_map( 'intval', (array) get_transient( Snapshotter::undo_key( $user_id ) ) ) );
 		delete_transient( Snapshotter::undo_key( $user_id ) );
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only values set by our own redirect.
-		$restored = isset( $_GET['actt_restored'] ) ? array_filter( array_map( 'absint', explode( ',', sanitize_text_field( wp_unslash( $_GET['actt_restored'] ) ) ) ) ) : array();
-		$notes    = isset( $_GET['actt_notes'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_GET['actt_notes'] ) ) : array();
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		TrashPage::print_restored_notice( $restored, $notes );
+		// Display-only values set by our own redirect after Undo.
+		TrashPage::print_restored_notice( Request::ids( 'actt_restored' ), Request::texts( 'actt_notes' ) );
 
 		if ( ! $item_ids ) {
 			return;

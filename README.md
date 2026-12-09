@@ -117,6 +117,8 @@ src/
 ├── Redirects.php        old term addresses: record, match, redirect
 ├── Trash.php            storage (a hidden post type) and queries
 ├── Purger.php           daily cleanup after the retention period
+├── Abilities.php        read-only abilities: list the trash, preview a merge
+├── Request.php          read-only query arguments, unslashed and sanitized
 ├── Health/              Site Health test for stuck background jobs
 ├── Admin/               trash screen, merge screen, list table, Undo notices
 └── Cli/Command.php      wp axle-category-tag-trash

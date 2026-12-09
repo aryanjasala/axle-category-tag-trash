@@ -2,7 +2,7 @@
 Contributors: aryanjasala
 Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 3.0.0
 License: GPLv2 or later
@@ -33,7 +33,9 @@ Keeping the same ID matters: navigation blocks, widgets and shortcodes that poin
 
 **Deleted terms that still get visits.** When people land on the old address of a deleted category and get a 404, its trash row says so: "Old address visited 42 times this week". Choose "Redirect its old address..." on the row to send it to another term or to an address on your site, and use Undo if that was a mistake. Only addresses of trashed terms are counted, known bots are skipped, and a visit never writes to the database every time. Site Health tells you when a deleted term's address keeps getting visits. Counts and the redirect form only show to people who may change that taxonomy.
 
-Who can do what follows the taxonomy's own capabilities. A user who manages tags but not a custom taxonomy never sees, restores, deletes, merges or redirects that taxonomy's terms, on the screen or through the Abilities API.
+Who can do what follows the taxonomy's own capabilities. A user who manages tags but not a custom taxonomy never sees, restores, deletes, merges or redirects that taxonomy's terms.
+
+On WordPress 6.9 and later, AI agents and other Abilities API clients can list the trash and preview a merge, with the same per-taxonomy checks. They cannot change anything: restoring, deleting, merging and redirects happen in wp-admin or with WP-CLI.
 
 Works with categories, tags, WooCommerce product categories and attributes, and any custom taxonomy that has an admin screen.
 

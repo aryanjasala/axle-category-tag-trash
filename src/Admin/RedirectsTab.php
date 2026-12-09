@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Redirects;
+use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Service;
 
 defined( 'ABSPATH' ) || exit;
@@ -165,13 +166,12 @@ final class RedirectsTab implements Service {
 	 * Prints the tab.
 	 */
 	public function render(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filters and display values set by our own redirect.
-		$search  = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-		$page    = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
-		$removed = isset( $_GET['actt_redirect_removed'] ) ? absint( $_GET['actt_redirect_removed'] ) : 0;
-		$undone  = isset( $_GET['actt_redirect_undone'] ) ? absint( $_GET['actt_redirect_undone'] ) : 0;
-		$error   = isset( $_GET['actt_redirect_error'] ) ? sanitize_text_field( wp_unslash( $_GET['actt_redirect_error'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// Read-only filters, and display values set by our own redirect.
+		$search  = Request::text( 's' );
+		$page    = max( 1, Request::int( 'paged' ) );
+		$removed = Request::int( 'actt_redirect_removed' );
+		$undone  = Request::int( 'actt_redirect_undone' );
+		$error   = Request::text( 'actt_redirect_error' );
 
 		/**
 		 * Filters how many redirects the Redirects tab shows on a page.
@@ -252,11 +252,11 @@ final class RedirectsTab implements Service {
 								<?php endif; ?>
 							</td>
 							<td><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
-							<td><?php echo wp_kses_post( AxleUi::relative_time( $row['created'] ) ); ?></td>
+							<td><?php echo wp_kses( AxleUi::relative_time( $row['created'] ), Markup::time() ); ?></td>
 							<td>
 								<?php echo esc_html( number_format_i18n( $row['hits'] ) ); ?>
 								<?php if ( $row['last_hit'] ) : ?>
-									<br><span class="axle-muted"><?php echo wp_kses_post( AxleUi::relative_time( $row['last_hit'] ) ); ?></span>
+									<br><span class="axle-muted"><?php echo wp_kses( AxleUi::relative_time( $row['last_hit'] ), Markup::time() ); ?></span>
 								<?php endif; ?>
 							</td>
 							<td>
@@ -359,7 +359,7 @@ final class RedirectsTab implements Service {
 		}
 
 		if ( '' !== $error ) {
-			printf( '<div class="notice notice-error" role="alert"><p>%s</p></div>', esc_html( $error ) );
+			printf( '<div class="notice notice-error is-dismissible" role="alert"><p>%s</p></div>', esc_html( $error ) );
 		}
 	}
 

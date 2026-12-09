@@ -272,7 +272,7 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		expect( wpEval( `global $wpdb; echo (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->term_relationships} WHERE object_id = ${ ids[ 0 ] } + 3 AND term_order = 3" );` ) ).toBe( '1' );
 	} );
 
-	test( 'abilities: an agent can list, restore and delete trashed terms', async ( { rest } ) => {
+	test( 'abilities: an agent can list trashed terms but not change them', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const ids = seed( 'Agent' );
 		wp( 'term', 'delete', 'category', String( ids.cat ) );
@@ -280,8 +280,10 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		wp( 'term', 'delete', 'post_tag', tag );
 		const path = ( name ) => `/wp-abilities/v1/abilities/axle-category-tag-trash/${ name }/run`;
 
+		// Only abilities that read. Restoring, deleting, merging and redirects need wp-admin or WP-CLI.
 		const listed = await rest( 'GET', '/wp-abilities/v1/abilities?category=axle-category-tag-trash' );
-		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [ 'axle-category-tag-trash/delete', 'axle-category-tag-trash/list', 'axle-category-tag-trash/list-old-address-visits', 'axle-category-tag-trash/list-redirects', 'axle-category-tag-trash/merge', 'axle-category-tag-trash/preview-merge', 'axle-category-tag-trash/redirect-old-address', 'axle-category-tag-trash/remove-redirect', 'axle-category-tag-trash/restore' ] );
+		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [ 'axle-category-tag-trash/list', 'axle-category-tag-trash/preview-merge' ] );
+		expect( listed.body.map( ( ability ) => ability.meta.annotations.readonly ) ).toEqual( [ true, true ] );
 		// MCP clients only list abilities marked public.
 		expect( JSON.parse( wpEval( `echo wp_json_encode( array_values( array_filter( array_map( function ( $ability ) { $meta = $ability->get_meta(); return ( ! empty( $meta['public'] ) && ! empty( $meta['mcp']['public'] ) ) ? '' : $ability->get_name(); }, wp_get_abilities() ), function ( $name ) { return 0 === strpos( $name, 'axle-category-tag-trash/' ); } ) ) );` ) ) ).toEqual( [] );
 
@@ -291,20 +293,13 @@ test.describe( 'Axle Category & Tag Trash', () => {
 		const item = trashed.body.items[ 0 ];
 		expect( item ).toMatchObject( { term_id: ids.cat, name: 'Agent Recipes', taxonomy: 'category', objects: 2, children: 1, menu_links: 1 } );
 
-		const missing = await rest( 'POST', path( 'restore' ), { input: { id: 999999 } } );
-		expect( missing.body.code ).toBe( 'axle_category_tag_trash_missing' );
+		expect( ( await rest( 'POST', path( 'restore' ), { input: { id: item.id } } ) ).status ).toBe( 404 );
+		expect( ( await rest( 'DELETE', `${ path( 'delete' ) }?input[id]=${ item.id }` ) ).status ).toBe( 404 );
+		expect( ( await rest( 'GET', path( 'list' ) ) ).body.total ).toBe( 2 );
 
-		const restored = await rest( 'POST', path( 'restore' ), { input: { id: item.id } } );
-		expect( restored.status ).toBe( 200 );
-		expect( restored.body ).toMatchObject( { term_id: ids.cat, background: false } );
+		wp( 'axle-category-tag-trash', 'restore', String( item.id ) );
 		expectFullyRestored( ids, 'Agent' );
-
-		// Deleting for good is destructive, so the Abilities API runs it with DELETE.
-		const tagItem = ( await rest( 'GET', `${ path( 'list' ) }?input[taxonomy]=post_tag` ) ).body.items[ 0 ];
-		const deleted = await rest( 'DELETE', `${ path( 'delete' ) }?input[id]=${ tagItem.id }` );
-		expect( deleted.status ).toBe( 200 );
-		expect( deleted.body ).toEqual( { deleted: true } );
-		expect( ( await rest( 'GET', path( 'list' ) ) ).body.total ).toBe( 0 );
+		expect( ( await rest( 'GET', path( 'list' ) ) ).body.total ).toBe( 1 );
 	} );
 
 	test( 'restores under a new slug when the old one was reused, from WP-CLI', () => {
