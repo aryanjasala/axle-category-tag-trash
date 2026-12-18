@@ -1,0 +1,405 @@
+<?php
+/**
+ * Near-duplicate terms: finding them, merging them, and stopping new ones.
+ *
+ * @package AryanX\Axle\CategoryTagTrash
+ */
+
+namespace AryanX\Axle\CategoryTagTrash;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Groups terms whose names only differ in case, accents, spacing, punctuation or a plural "s".
+ *
+ * A normalized key per term is kept in one cached index per taxonomy, so a
+ * check on a new term does not scan the table. The guard turns "WordPress"
+ * into the existing "WordPress": over REST the editor reuses the answer, on
+ * the term screen the person sees the existing name.
+ */
+final class Duplicates implements Service {
+
+	/**
+	 * Option that turns the guard on. Stored as 1 or 0, not autoloaded.
+	 */
+	public const GUARD_OPTION = 'axle_category_tag_trash_duplicate_guard';
+
+	/**
+	 * Transient prefix of the key index of a taxonomy.
+	 */
+	private const INDEX_PREFIX = 'axle_category_tag_trash_dupe_index_';
+
+	/**
+	 * Merging terms.
+	 *
+	 * @var Merger
+	 */
+	private Merger $merger;
+
+	/**
+	 * Sets up the finder.
+	 *
+	 * @param Merger $merger Merging terms.
+	 */
+	public function __construct( Merger $merger ) {
+		$this->merger = $merger;
+	}
+
+	/**
+	 * Adds the hooks.
+	 */
+	public function register(): void {
+		add_filter( 'pre_insert_term', array( $this, 'guard_term' ), 20, 2 );
+		add_filter( 'rest_pre_dispatch', array( $this, 'guard_rest' ), 10, 3 );
+		add_action( 'created_term', array( $this, 'forget_index' ), 10, 3 );
+		add_action( 'edited_term', array( $this, 'forget_index' ), 10, 3 );
+		add_action( 'delete_term', array( $this, 'forget_index' ), 10, 3 );
+	}
+
+	/**
+	 * Turns a name into the key near-duplicates share.
+	 *
+	 * @param string $name Term name.
+	 * @return string
+	 */
+	public static function key( string $name ): string {
+		$text = remove_accents( html_entity_decode( $name, ENT_QUOTES, 'UTF-8' ) );
+		$text = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text, 'UTF-8' ) : strtolower( $text );
+		$key  = (string) preg_replace( '/[^a-z0-9]+/', '', $text );
+
+		// One plural "s": "tutorials" and "tutorial". Not "class", "bonus" or "analysis".
+		if ( strlen( $key ) > 3 && 's' === substr( $key, -1 ) && ! in_array( substr( $key, -2 ), array( 'ss', 'us', 'is' ), true ) ) {
+			$key = substr( $key, 0, -1 );
+		}
+
+		/**
+		 * Filters the key near-duplicate terms share.
+		 *
+		 * Two terms in one taxonomy with the same key are reported as duplicates.
+		 *
+		 * @param string $key  Normalized key.
+		 * @param string $name The term name.
+		 */
+		return (string) apply_filters( 'axle_category_tag_trash_duplicate_key', $key, $name );
+	}
+
+	/**
+	 * Most terms read when looking for duplicates in one taxonomy.
+	 *
+	 * @return int
+	 */
+	public static function scan_limit(): int {
+		/**
+		 * Filters how many terms of one taxonomy are checked for duplicates.
+		 *
+		 * @param int $limit Default 50000.
+		 */
+		return max( 100, (int) apply_filters( 'axle_category_tag_trash_duplicate_scan_limit', 50000 ) );
+	}
+
+	/**
+	 * Terms of a taxonomy by normalized key.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return array<string, int[]> Term IDs per key.
+	 */
+	public function index( string $taxonomy ): array {
+		$cached = get_transient( self::INDEX_PREFIX . $taxonomy );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$index = array();
+		$terms = get_terms(
+			array(
+				'taxonomy'   => $taxonomy,
+				'hide_empty' => false,
+				'number'     => self::scan_limit(),
+				'orderby'    => 'term_id',
+				'fields'     => 'id=>name',
+			)
+		);
+
+		foreach ( is_array( $terms ) ? $terms : array() as $term_id => $name ) {
+			$key = self::key( (string) $name );
+			if ( '' !== $key ) {
+				$index[ $key ][] = (int) $term_id;
+			}
+		}
+
+		set_transient( self::INDEX_PREFIX . $taxonomy, $index, HOUR_IN_SECONDS );
+
+		return $index;
+	}
+
+	/**
+	 * Drops the cached index of a taxonomy after a term changed.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param int    $tt_id    Term taxonomy ID.
+	 * @param string $taxonomy Taxonomy name.
+	 */
+	public function forget_index( $term_id, $tt_id, $taxonomy ): void {
+		delete_transient( self::INDEX_PREFIX . $taxonomy );
+	}
+
+	/**
+	 * Groups of near-duplicate terms, the most used one first in each group.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $limit    Most groups returned.
+	 * @return array<int, array<int, array{id: int, name: string, slug: string, count: int}>>
+	 */
+	public function groups( string $taxonomy, int $limit = 50 ): array {
+		$groups = array();
+
+		foreach ( $this->index( $taxonomy ) as $ids ) {
+			if ( count( $ids ) < 2 ) {
+				continue;
+			}
+
+			$members = array();
+			foreach ( $ids as $term_id ) {
+				$term = get_term( $term_id, $taxonomy );
+				if ( $term instanceof \WP_Term ) {
+					$members[] = array(
+						'id'    => (int) $term->term_id,
+						'name'  => $term->name,
+						'slug'  => $term->slug,
+						'count' => (int) $term->count,
+					);
+				}
+			}
+
+			if ( count( $members ) > 1 ) {
+				usort(
+					$members,
+					static function ( array $a, array $b ): int {
+						return array( $b['count'], $a['id'] ) <=> array( $a['count'], $b['id'] );
+					}
+				);
+				$groups[] = $members;
+			}
+
+			if ( count( $groups ) >= $limit ) {
+				break;
+			}
+		}
+
+		/**
+		 * Filters the near-duplicate groups found in a taxonomy.
+		 *
+		 * @param array  $groups   Groups of terms, each term with id, name, slug and count.
+		 * @param string $taxonomy Taxonomy name.
+		 */
+		return (array) apply_filters( 'axle_category_tag_trash_duplicate_groups', $groups, $taxonomy );
+	}
+
+	/**
+	 * How many groups a taxonomy has, without loading the terms.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return int
+	 */
+	public function count_groups( string $taxonomy ): int {
+		$count = 0;
+		foreach ( $this->index( $taxonomy ) as $ids ) {
+			$count += count( $ids ) > 1 ? 1 : 0;
+		}
+
+		return $count;
+	}
+
+	/**
+	 * Merges every other term of a group into one, each with its own trash item.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $target   Term that stays.
+	 * @param int[]  $sources  Terms merged away.
+	 * @param bool   $now      Move every object in this request.
+	 * @return array{items: int[], notes: string[], errors: string[], running: int}
+	 */
+	public function merge_group( string $taxonomy, int $target, array $sources, bool $now = false ): array {
+		$result = array(
+			'items'   => array(),
+			'notes'   => array(),
+			'errors'  => array(),
+			'running' => 0,
+		);
+
+		foreach ( array_unique( array_map( 'intval', $sources ) ) as $source_id ) {
+			if ( $source_id === $target ) {
+				continue;
+			}
+
+			$merged = $this->merger->merge( $source_id, $target, $taxonomy, array( 'finish_now' => $now ) );
+			if ( is_wp_error( $merged ) ) {
+				$result['errors'][] = $merged->get_error_message();
+				continue;
+			}
+
+			$result['notes'] = array_merge( $result['notes'], $merged['notes'] );
+			if ( $merged['done'] && $merged['item_id'] ) {
+				$result['items'][] = (int) $merged['item_id'];
+			} elseif ( ! $merged['done'] ) {
+				++$result['running'];
+			}
+		}
+
+		/**
+		 * Fires after a group of near-duplicates was merged.
+		 *
+		 * @param string $taxonomy Taxonomy name.
+		 * @param int    $target   Term that stayed.
+		 * @param int[]  $items    Trash item IDs of the merged-away terms. Restore them to undo.
+		 */
+		do_action( 'axle_category_tag_trash_duplicates_merged', $taxonomy, $target, $result['items'] );
+
+		return $result;
+	}
+
+	/**
+	 * Whether new near-duplicates are turned away.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	public static function guard_enabled( string $taxonomy ): bool {
+		$object = get_taxonomy( $taxonomy );
+		$on     = '1' === (string) get_option( self::GUARD_OPTION, '0' ) && $object && empty( $object->hierarchical );
+
+		/**
+		 * Filters whether a new term that nearly repeats an existing one is turned away.
+		 *
+		 * Off until switched on under Tools > Category & Tag Trash > Duplicates. Hierarchical
+		 * taxonomies are left alone by default, because the same name can sit under two parents.
+		 *
+		 * @param bool   $on       Whether the guard applies.
+		 * @param string $taxonomy Taxonomy name.
+		 */
+		return (bool) apply_filters( 'axle_category_tag_trash_duplicate_guard', $on, $taxonomy );
+	}
+
+	/**
+	 * The existing term a new name nearly repeats.
+	 *
+	 * @param string $name     New term name.
+	 * @param string $taxonomy Taxonomy name.
+	 * @return \WP_Term|null Null when the name is new, or exactly equal to a term (core handles that).
+	 */
+	public function find_near( string $name, string $taxonomy ): ?\WP_Term {
+		$key = self::key( $name );
+		if ( '' === $key || term_exists( $name, $taxonomy ) ) {
+			return null;
+		}
+
+		$ids = $this->index( $taxonomy )[ $key ] ?? array();
+		foreach ( $ids as $term_id ) {
+			$term = get_term( (int) $term_id, $taxonomy );
+			if ( $term instanceof \WP_Term ) {
+				return $term;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether the current user may add terms to a taxonomy, so a hint about the existing one is theirs to see.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	private function may_add( string $taxonomy ): bool {
+		$object = get_taxonomy( $taxonomy );
+
+		return $object && ! empty( $object->cap->edit_terms ) && current_user_can( $object->cap->edit_terms );
+	}
+
+	/**
+	 * Turns away a new term that nearly repeats an existing one, on the term screen and in code.
+	 *
+	 * Over REST guard_rest() answers first, so the editor can reuse the existing term.
+	 *
+	 * @param mixed  $term     Term name, or an error from an earlier filter.
+	 * @param string $taxonomy Taxonomy name.
+	 * @return mixed
+	 */
+	public function guard_term( $term, $taxonomy ) {
+		if ( ! is_string( $term ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ! self::guard_enabled( (string) $taxonomy ) || ! $this->may_add( (string) $taxonomy ) ) {
+			return $term;
+		}
+
+		$near = $this->find_near( $term, (string) $taxonomy );
+		if ( ! $near ) {
+			return $term;
+		}
+
+		return new \WP_Error(
+			'term_exists',
+			sprintf(
+				/* translators: %s: name of the existing term. */
+				__( 'A term that looks the same already exists: "%s". Use that one.', 'axle-category-tag-trash' ),
+				$near->name
+			),
+			(int) $near->term_id
+		);
+	}
+
+	/**
+	 * Answers a REST request that would create a near-duplicate, the way core answers an exact one.
+	 *
+	 * The block editor's tag field reads the `term_exists` code and uses the existing term.
+	 *
+	 * @param mixed            $result  Response so far.
+	 * @param \WP_REST_Server  $server  Server.
+	 * @param \WP_REST_Request $request Request.
+	 * @return mixed
+	 */
+	public function guard_rest( $result, $server, $request ) {
+		if ( null !== $result || 'POST' !== $request->get_method() ) {
+			return $result;
+		}
+
+		$taxonomy = $this->taxonomy_of_route( $request->get_route() );
+		$name     = $request->get_param( 'name' );
+		if ( '' === $taxonomy || ! is_string( $name ) || ! self::guard_enabled( $taxonomy ) || ! $this->may_add( $taxonomy ) ) {
+			return $result;
+		}
+
+		$near = $this->find_near( wp_unslash( $name ), $taxonomy );
+		if ( ! $near ) {
+			return $result;
+		}
+
+		return new \WP_Error(
+			'term_exists',
+			__( 'A term that looks the same already exists.', 'axle-category-tag-trash' ),
+			array(
+				'status'  => 400,
+				'term_id' => (int) $near->term_id,
+			)
+		);
+	}
+
+	/**
+	 * The taxonomy a REST route creates terms for.
+	 *
+	 * @param string $route Route, such as /wp/v2/tags.
+	 * @return string Taxonomy name, or an empty string.
+	 */
+	private function taxonomy_of_route( string $route ): string {
+		if ( ! preg_match( '#^/wp/v2/([A-Za-z0-9_-]+)/?$#', $route, $match ) ) {
+			return '';
+		}
+
+		foreach ( get_taxonomies( array( 'show_in_rest' => true ), 'objects' ) as $name => $object ) {
+			$base = ! empty( $object->rest_base ) ? $object->rest_base : $name;
+			if ( $base === $match[1] ) {
+				return (string) $name;
+			}
+		}
+
+		return '';
+	}
+}

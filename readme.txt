@@ -49,6 +49,9 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 * Every category and tag screen has a link to it under the list, and "Merge into..." in each row and in the bulk actions.
 * Deleting a term that is still used shows where, before anything is deleted. Each term's edit screen lists the same places under "Where it is used".
 * The **Redirects** tab on the same screen lists the old term addresses that redirect.
+* The **Clean up** tab deletes terms that nothing uses (or only one post uses) in one go. They go to the trash, and one Undo brings the whole run back. Terms in a menu, with child terms, or that a redirect leads to are kept.
+* The **Duplicates** tab groups terms that only differ in capital letters, accents, spaces, punctuation or a plural s. Pick the one to keep and merge the groups you check, with one Undo. You can also switch on a guard so a new tag that nearly repeats an existing one uses the existing one, including in the block editor tag field.
+* The **Move** tab turns tags into categories, or the other way round. The terms keep their ID and their posts, the old archive address redirects to the new one, and one Undo puts everything back.
 * The Plugins screen has an "Open the trash" link in this plugin's row.
 
 = WP-CLI =
@@ -59,6 +62,9 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 * `wp axle-category-tag-trash delete <id>...` or `wp axle-category-tag-trash delete --all`
 * `wp axle-category-tag-trash old-addresses --min=10` lists deleted terms whose old address gets visits
 * `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--address=/blog/`)
+* `wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1` (add `--dry-run` to preview)
+* `wp axle-category-tag-trash duplicates --taxonomy=post_tag` lists groups, add `--merge` to merge them
+* `wp axle-category-tag-trash move <term>... --from=post_tag --to=category` and `wp axle-category-tag-trash move-undo <id>`
 * `wp axle-category-tag-trash redirects list` and `wp axle-category-tag-trash redirects remove <old-path>...`
 
 **Try it before you install.** [try.axlewp.com/axle-category-tag-trash](https://try.axlewp.com/axle-category-tag-trash) opens a private WordPress in your browser with this plugin and some demo content.
@@ -68,6 +74,14 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for running WordPress sites safely.
 
 == Frequently Asked Questions ==
+
+= Does moving a tag to a category keep its posts and its address? =
+
+Yes. The term keeps its ID, name, slug, description, meta and every post. The old archive address (for example /tag/news/) redirects to the new one (/category/news/). One Undo on the Move tab, or `wp axle-category-tag-trash move-undo`, puts the terms back. Data that other plugins keep outside the term, such as per-term SEO settings, does not move on its own.
+
+= Which terms does Clean up never delete? =
+
+Terms that are used by a menu, have child terms, or are the target of a redirect, and the default term. You can add your own with the `axle_category_tag_trash_cleanup_keep` filter, for example for terms a block or widget refers to by ID.
 
 = What does a merge change? =
 

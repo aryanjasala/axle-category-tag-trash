@@ -53,6 +53,24 @@
 | `axle_category_tag_trash_hit_write_interval` | filter | `( int $seconds )`. Without a persistent object cache, the shortest time between two database writes for one address. Default 60, 0 writes every visit |
 | `axle_category_tag_trash_old_visits_threshold` | filter | `( int $visits )`. Visits in seven days that make Site Health recommend a redirect. Default 10 |
 | `axle_category_tag_trash_old_address_visited` | action | `( string $old_path, int $item_id )`. A person got a 404 on the old address of a trashed term |
+| `axle_category_tag_trash_cleanup_limit` | filter | `( int $limit )`. Terms one clean-up run deletes. Default 500, at least 1 |
+| `axle_category_tag_trash_cleanup_max_posts` | filter | `( int $max )`. Highest post count the clean-up accepts as unused. Default 1 |
+| `axle_category_tag_trash_cleanup_scan_limit` | filter | `( int $limit )`. Candidate terms one clean-up looks at. Default 20000 |
+| `axle_category_tag_trash_cleanup_keep` | filter | `( array $kept, string $taxonomy )`. Term IDs (as keys) the clean-up keeps even though they are unused. Menu links and redirect targets are in it already |
+| `axle_category_tag_trash_cleanup_term` | filter | `( bool $clean, WP_Term $term )`. Whether one unused term is cleaned up |
+| `axle_category_tag_trash_before_cleanup` | action | `( string $taxonomy, int[] $term_ids )`. A clean-up is about to delete these terms |
+| `axle_category_tag_trash_cleaned` | action | `( string $taxonomy, int[] $items )`. A clean-up finished. Restore the trash items to undo it |
+| `axle_category_tag_trash_duplicate_key` | filter | `( string $key, string $name )`. The key near-duplicate terms share. Default: lower case letters and digits only, accents removed, one plural s dropped |
+| `axle_category_tag_trash_duplicate_scan_limit` | filter | `( int $limit )`. Terms of one taxonomy checked for duplicates. Default 50000 |
+| `axle_category_tag_trash_duplicate_groups` | filter | `( array $groups, string $taxonomy )`. The groups the Duplicates tab and WP-CLI show |
+| `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels |
+| `axle_category_tag_trash_duplicates_merged` | action | `( string $taxonomy, int $target, int[] $items )`. A group of duplicates was merged |
+| `axle_category_tag_trash_can_move` | filter | `( bool $allowed, string $from, string $to )`. Whether the user may move terms between these taxonomies, after both taxonomies' capabilities |
+| `axle_category_tag_trash_move_limit` | filter | `( int $limit )`. Terms one move handles. Default 200 |
+| `axle_category_tag_trash_move_records` | filter | `( int $count )`. Past moves that can still be undone. Default 20 |
+| `axle_category_tag_trash_before_move` | action | `( string $from, string $to, int[] $term_ids )`. Terms are about to move |
+| `axle_category_tag_trash_moved` | action | `( string $id, string $from, string $to, int[] $term_ids )`. Terms moved. Carry data kept outside the term here, such as per-term SEO settings |
+| `axle_category_tag_trash_move_undone` | action | `( string $id, string $from, string $to, int[] $term_ids )`. A move was undone |
 | `axle_category_tag_trash_redirected` | action | `( string $path, string $url, array $entry )`. Just before a request is redirected |
 
 ```php
@@ -91,11 +109,17 @@ wp axle-category-tag-trash redirects list [--taxonomy=<taxonomy>] [--format=tabl
 wp axle-category-tag-trash redirects remove <old-path>...
 wp axle-category-tag-trash old-addresses [--min=<visits>] [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
 wp axle-category-tag-trash redirect-old <id> (--term=<term-id> | --address=<address>)
+wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--dry-run]
+wp axle-category-tag-trash duplicates [--taxonomy=<taxonomy>] [--merge] [--format=table|csv|json|count]
+wp axle-category-tag-trash move <term>... --from=<taxonomy> --to=<taxonomy> [--dry-run]
+wp axle-category-tag-trash move-undo <id>
 ```
 
 `redirects list` shows each old address as a path such as `topics/seo`, where it leads now, why, its hits and when it was made. `redirects remove` takes those paths. To redirect a term before you delete it, set its target with `wp term meta update <term-id> axle_category_tag_trash_redirect_to <target-term-id>`.
 
 `redirect-old` sends the old address of a deleted term to another term (`--term`) or to an address on this site (`--address`, such as `/blog/`). Up to 3.1.0 `--address` was `--url`, which WP-CLI keeps for itself, so that value never reached the command.
+
+`cleanup`, `duplicates --merge` and `move` print how to undo: `restore <ids>` for the first two, `move-undo <id>` for a move.
 
 `<id>` is the trash item ID from `wp axle-category-tag-trash list`, not the term ID. `restore` re-attaches every object in the same run, even for a term on a million posts, and also finishes a restore that is running in the background.
 
@@ -121,6 +145,14 @@ Merging `source` into `target`:
 4. Deletes the source through the normal delete, so it lands in the trash with a snapshot of exactly which posts it was on.
 
 Undo restores the source on all its posts, then takes the target off the posts that gained it through the merge, moves child terms and menu links back, and recounts both terms. A big undo runs in the background like any big restore.
+
+## How the clean-up, duplicates and move tools work
+
+**Clean up.** A term counts as unused when it has no object relationships at all (drafts and private posts count as use), or one when you pick "one post or none". Terms with child terms, in a navigation menu, or that a redirect leads to are left out, and so is the default term. Each term is deleted through `wp_delete_term()`, so it lands in the trash with its full snapshot. A run deletes up to 500 terms; the notice says how many are left. The Undo link restores the whole run through the normal restore queue, so a big run comes back in the background.
+
+**Duplicates.** Each term name becomes a key: accents removed, lower case, only letters and digits, one trailing plural `s` dropped (not in "class", "bonus" or "analysis"). Terms of one taxonomy with the same key form a group. The key index is cached for an hour per taxonomy and dropped when a term is created, edited or deleted. Merging a group runs the normal merge for each term into the one you keep, so every merged-away term has its own trash item, and the Undo link restores them all. The guard (off until you switch it on, tag-like taxonomies only) answers a new near-duplicate with core's `term_exists` error and the existing term's ID: the block editor tag field uses that term, and the Tags screen shows its name. It never reveals a term to someone who cannot add terms to the taxonomy.
+
+**Move.** Only the taxonomy and parent of the term's `term_taxonomy` row change, so the term keeps its ID, slug, meta and every post. The two taxonomies must share a content type, the term must not clash with a term of the same slug in the target, and the default term stays. A term whose parent moves along keeps it when the target has levels; otherwise it becomes top level. Child terms that stay behind move up to the nearest ancestor that stays. The old archive address gets a redirect to the new one. The record of a move (ID, parents, redirects) is kept for the last 20 moves, and Undo puts the rows, parents and children back and removes those redirects. Data kept outside the term (an SEO plugin's per-term settings, for example) is not moved: hook `axle_category_tag_trash_moved`.
 
 ## Old addresses of deleted terms
 
@@ -179,6 +211,8 @@ Each trashed term is an `axle_ctt_item` post (hidden, not exported, kept when it
 | `_axle_category_tag_trash_merge_job` | on a running merge: source, target, how far it got |
 
 Items in the trash have the status `publish`, items being restored in the background `pending`, and merges that are still moving posts `draft`. The setting is the `axle_category_tag_trash_settings` option.
+
+Two more options, not autoloaded: `axle_category_tag_trash_moves` (the records of the last 20 moves) and `axle_category_tag_trash_duplicate_guard` (the guard switch). The duplicate key index is a transient.
 
 Redirects live in two options that are not autoloaded, so a normal page load never reads them: `axle_category_tag_trash_redirects` (one entry per old path, at most 1,000) and `axle_category_tag_trash_redirect_hits` (hits and last hit per old path). The term meta key `axle_category_tag_trash_redirect_to` holds the target set under "If this term is deleted". The Undo for a removed redirect is a short-lived transient per user. No visitor data is stored: a hit is a count and a time. The cron events are `axle_category_tag_trash_purge` (daily), `axle_category_tag_trash_empty`, `axle_category_tag_trash_restore_batch` and `axle_category_tag_trash_merge_batch`.
 

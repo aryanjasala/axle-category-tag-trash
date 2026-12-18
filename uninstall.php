@@ -22,6 +22,8 @@ function axle_category_tag_trash_uninstall_site(): void {
 	delete_option( 'axle_category_tag_trash_old_hits' );
 	delete_option( 'axle_category_tag_trash_settings' );
 	delete_option( 'axle_category_tag_trash_redirects' );
+	delete_option( 'axle_category_tag_trash_moves' );
+	delete_option( 'axle_category_tag_trash_duplicate_guard' );
 	delete_option( 'axle_category_tag_trash_redirect_hits' );
 	delete_metadata( 'term', 0, 'axle_category_tag_trash_redirect_to', '', true );
 	delete_metadata( 'term', 0, '_axle_category_tag_trash_waiting_parent', '', true );

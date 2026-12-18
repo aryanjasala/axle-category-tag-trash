@@ -66,6 +66,13 @@ final class TrashPage implements Service {
 	private RedirectsTab $redirects_tab;
 
 	/**
+	 * The Clean up, Duplicates and Move tabs.
+	 *
+	 * @var ToolsTabs
+	 */
+	private ToolsTabs $tools;
+
+	/**
 	 * Visits to the old addresses of trashed terms.
 	 *
 	 * @var OldAddresses
@@ -88,8 +95,10 @@ final class TrashPage implements Service {
 	 * @param Merger       $merger    Merging terms.
 	 * @param Redirects    $redirects     Old term addresses that redirect.
 	 * @param OldAddresses $old_addresses Visits to the old addresses of trashed terms.
+	 * @param ToolsTabs    $tools         The Clean up, Duplicates and Move tabs.
 	 */
-	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses ) {
+	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, ToolsTabs $tools ) {
+		$this->tools         = $tools;
 		$this->old_addresses = $old_addresses;
 		$this->redirects     = $redirects;
 		$this->redirects_tab = new RedirectsTab( $redirects );
@@ -333,7 +342,7 @@ final class TrashPage implements Service {
 
 			<?php
 			if ( ! in_array( $view, array( 'merge', 'redirect-old' ), true ) ) {
-				$this->render_tabs( 'redirects' === $view ? 'redirects' : 'trash' );
+				$this->render_tabs( in_array( $view, array_merge( array( 'redirects' ), ToolsTabs::VIEWS ), true ) ? $view : 'trash' );
 			}
 
 			if ( 'merge' === $view ) {
@@ -342,6 +351,8 @@ final class TrashPage implements Service {
 				$this->render_redirect_old();
 			} elseif ( 'redirects' === $view ) {
 				$this->redirects_tab->render();
+			} elseif ( in_array( $view, ToolsTabs::VIEWS, true ) ) {
+				$this->tools->render( $view );
 			} else {
 				$this->render_trash();
 			}
@@ -359,8 +370,11 @@ final class TrashPage implements Service {
 	 */
 	private function render_tabs( string $current ): void {
 		$tabs = array(
-			'trash'     => array( __( 'Trash', 'axle-category-tag-trash' ), admin_url( 'tools.php?page=' . self::SLUG ) ),
-			'redirects' => array( __( 'Redirects', 'axle-category-tag-trash' ), RedirectsTab::url() ),
+			'trash'      => array( __( 'Trash', 'axle-category-tag-trash' ), admin_url( 'tools.php?page=' . self::SLUG ) ),
+			'redirects'  => array( __( 'Redirects', 'axle-category-tag-trash' ), RedirectsTab::url() ),
+			'cleanup'    => array( __( 'Clean up', 'axle-category-tag-trash' ), ToolsTabs::url( 'cleanup' ) ),
+			'duplicates' => array( __( 'Duplicates', 'axle-category-tag-trash' ), ToolsTabs::url( 'duplicates' ) ),
+			'move'       => array( __( 'Move', 'axle-category-tag-trash' ), ToolsTabs::url( 'move' ) ),
 		);
 
 		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'Sections', 'axle-category-tag-trash' ) . '">';
@@ -1215,7 +1229,7 @@ final class TrashPage implements Service {
 	public function handle_action(): void {
 		$task  = isset( $_REQUEST['task'] ) ? sanitize_key( wp_unslash( $_REQUEST['task'] ) ) : '';
 		$items = isset( $_REQUEST['items'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['items'] ) ) : '';
-		$form  = in_array( $task, array( 'settings', 'old_redirect', 'merge', 'empty' ), true );
+		$form  = in_array( $task, array_merge( array( 'settings', 'old_redirect', 'merge', 'empty' ), ToolsTabs::FORM_TASKS ), true );
 
 		// A form has a nonce for its task, a link one for its task and its items.
 		check_admin_referer( self::ACTION . '_' . $task . ( $form ? '' : '_' . $items ) );
@@ -1253,6 +1267,14 @@ final class TrashPage implements Service {
 
 			case 'empty':
 				$this->empty_trash( $back );
+				break;
+
+			case 'cleanup':
+			case 'dup_merge':
+			case 'dup_guard':
+			case 'move':
+			case 'move_undo':
+				$this->tools->handle( $task, $items );
 				break;
 
 			case 'old_redirect_undo':
