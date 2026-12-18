@@ -1,4 +1,5 @@
-/* Layout that only this plugin needs. Components come from axle-ui.css. */
+/* Layout that only this plugin needs. Components come from axle-ui.css.
+   Directions are logical, so the file serves right-to-left sites too. */
 
 .actt-page .column-taxonomy {
 	width: 14%;
@@ -29,7 +30,7 @@
 	margin: 6px 0 0;
 }
 
-/* Term list screens (Categories, Tags): the note under the table and the Undo button. */
+/* Term list screens (Categories, Tags): the note under the table. */
 
 .axle-category-tag-trash-note .dashicons {
 	font-size: 16px;
@@ -38,14 +39,50 @@
 	vertical-align: text-bottom;
 }
 
-.axle-category-tag-trash-undo .button {
-	margin-left: 6px;
-	vertical-align: baseline;
+/* Term screens: what still uses a term, before it is deleted. */
+
+.actt-usage-row > td {
+	padding: 4px 10px 8px;
 }
 
-/* The shared danger button text (#d63638) is 4.4:1 on core's button background before WordPress 7.0. */
-.actt-page .button.axle-button--danger {
-	color: var(--axle-error-text);
+.actt-usage.notice {
+	margin: 4px 0;
+}
+
+.actt-usage__list {
+	margin: 4px 0 8px;
+	padding-inline-start: 20px;
+	list-style: disc;
+}
+
+.actt-usage__list li {
+	margin-bottom: 4px;
+}
+
+/* Older admin styles drop the underline in some boxes; a link in a sentence needs one. */
+.actt-usage__list a {
+	text-decoration: underline;
+}
+
+.actt-usage__term {
+	margin-bottom: 0;
+}
+
+.actt-usage__redirect select {
+	max-width: 100%;
+}
+
+.actt-usage__actions .button-link {
+	margin-inline-start: 8px;
+}
+
+.actt-usage__error {
+	color: #b32d2e;
+	font-weight: 600;
+}
+
+.actt-usage-bulk {
+	clear: both;
 }
 
 /* Merge screen. */
@@ -53,7 +90,7 @@
 .actt-sources,
 .actt-notes {
 	margin: 0;
-	padding-left: 20px;
+	padding-inline-start: 20px;
 	list-style: disc;
 }
 
@@ -79,7 +116,8 @@
 
 .actt-spinner {
 	float: none;
-	margin: 0 4px 0 0;
+	margin: 0;
+	margin-inline-end: 4px;
 	vertical-align: middle;
 }
 

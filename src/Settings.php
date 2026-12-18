@@ -18,13 +18,13 @@ final class Settings {
 	public const RETENTION_DAYS = array( 7, 30, 90, 365 );
 
 	/**
-	 * Retention periods offered on Tools > Axle Category & Tag Trash.
+	 * Retention periods offered on Tools > Category & Tag Trash.
 	 *
 	 * @return int[] Days, shortest first.
 	 */
 	public static function retention_choices(): array {
 		/**
-		 * Filters the retention periods offered on Tools > Axle Category & Tag Trash.
+		 * Filters the retention periods offered on Tools > Category & Tag Trash.
 		 *
 		 * @param int[] $days Default 7, 30, 90 and 365.
 		 */

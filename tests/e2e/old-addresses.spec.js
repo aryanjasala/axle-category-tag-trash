@@ -126,7 +126,7 @@ test.describe( 'Old addresses of deleted terms', () => {
 		expect( ( await status( request, '/category/gone-roasting/' ) ).status ).toBe( 200 );
 	} );
 
-	test( 'WP-CLI, the abilities and Site Health work with old addresses', async () => {
+	test( 'WP-CLI and Site Health work with old addresses, and no ability changes them', async () => {
 		const gone = term( 'category', 'Gone grilling' );
 		const other = term( 'category', 'Moved grilling' );
 		wp( 'term', 'delete', 'category', String( gone ) );
@@ -145,11 +145,9 @@ test.describe( 'Old addresses of deleted terms', () => {
 		expect( health.description ).not.toContain( 'Gone grilling' );
 
 		if ( 'yes' === wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ) ) {
-			const visits = JSON.parse( wpEval( "wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/list-old-address-visits' )->execute( array( 'minimum' => 10 ) ) );" ) );
-			expect( visits.items[ 0 ].visits_week ).toBe( 40 );
-			const added = JSON.parse( wpEval( `wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/redirect-old-address' )->execute( array( 'id' => ${ item }, 'term' => ${ other } ) ) );` ) );
-			expect( added.path ).toBe( 'category/gone-grilling' );
-			wp( 'axle-category-tag-trash', 'redirects', 'remove', 'category/gone-grilling' );
+			const names = JSON.parse( wpEval( "echo wp_json_encode( array_values( array_map( function ( $ability ) { return $ability->get_name(); }, wp_get_abilities() ) ) );" ) );
+			expect( names ).not.toContain( 'axle-category-tag-trash/list-old-address-visits' );
+			expect( names ).not.toContain( 'axle-category-tag-trash/redirect-old-address' );
 		}
 
 		wp( 'axle-category-tag-trash', 'redirect-old', String( item ), `--term=${ other }` );
@@ -158,6 +156,26 @@ test.describe( 'Old addresses of deleted terms', () => {
 
 		wp( 'axle-category-tag-trash', 'delete', String( item ) );
 		expect( wp( 'option', 'get', 'axle_category_tag_trash_old_paths', '--format=json' ) ).toBe( '[]' );
+	} );
+
+	test( 'WP-CLI redirects to an address on this site with --address, and asks for a target when there is none', async ( { request } ) => {
+		const gone = term( 'category', 'Gone smoking' );
+		wp( 'term', 'delete', 'category', String( gone ) );
+		const item = itemId( 'category' );
+
+		// --url is WP-CLI's own flag, so a command never sees it. Without --term or --address there is no target.
+		let refused = '';
+		try {
+			wp( 'axle-category-tag-trash', 'redirect-old', String( item ) );
+		} catch ( error ) {
+			refused = String( error.stderr );
+		}
+		expect( refused ).toContain( '--term=<term-id> or --address=<address>' );
+		expect( redirects() ).toEqual( [] );
+
+		wp( 'axle-category-tag-trash', 'redirect-old', String( item ), '--address=/blog/' );
+		expect( redirects().map( ( row ) => [ row.old, row.new ] ) ).toEqual( [ [ 'category/gone-smoking', expect.stringContaining( '/blog/' ) ] ] );
+		expect( await status( request, '/category/gone-smoking/' ) ).toEqual( { status: 301, location: expect.stringContaining( '/blog/' ) } );
 	} );
 
 	test( 'a person who may not change redirects of the taxonomy sees no visits and gets no redirect form', async ( { browser } ) => {
