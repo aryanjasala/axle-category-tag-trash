@@ -19,7 +19,7 @@
 <p align="center">A trash for WordPress categories, tags and custom terms. Undo a delete in one click, or restore it later with its posts, child terms and menu links.</p>
 
 <p align="center">
-  <img src=".github/media/demo.gif" alt="Deleting a category, taking it back with Undo, then restoring it later from Tools > Axle Category & Tag Trash" width="880">
+  <img src=".github/media/demo.gif" alt="Deleting a category, taking it back with Undo, then restoring it later from Tools > Category & Tag Trash" width="880">
 </p>
 
 ---
@@ -34,16 +34,20 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 ## Features
 
 - **Undo** right after a delete, on every term screen, for single and bulk deletes
-- **Merge terms**: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
-- **Undo a merge**: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
-- **Old term links keep working**: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
+- Before you delete, what still points at it: Query Loops and Latest Posts blocks that filter by the term, navigation links, menu links, widgets and links to its address, in templates, patterns, posts and pages. Shown before a row or bulk delete, with a redirect for its address picked right there, and on the term's edit screen
+- Merge terms: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
+- Undo a merge: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
+- Old term links keep working: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
 - **Redirects tab** on the same screen: old address, new address, why, since when and how many hits, with Remove and Undo. Redirects follow the term, so renaming twice never makes a chain
-- **Redirect on delete**: pick a term on the edit screen under "If this term is deleted", and the deleted term's address goes there
-- **Deleted terms that still get visits**: the trash row says "Old address visited 42 times this week" (people only, known bots skipped, no write on every request), with "Redirect its old address..." to send it to a term or an address on the site, and Undo. Site Health flags addresses that keep getting visits
+- Redirect on delete: pick a term on the edit screen under "If this term is deleted", and the deleted term's address goes there
+- Deleted terms that still get visits: the trash row says "Old address visited 42 times this week" (people only, known bots skipped, no write on every request), with "Redirect its old address..." to send it to a term or an address on the site, and Undo. Site Health flags addresses that keep getting visits
+- Clean up unused tags (Clean up tab): delete the terms nothing uses, or only one post uses, in one go. Terms in a menu, with child terms or that a redirect leads to stay. They land in the trash and one Undo brings the whole run back
+- Duplicate tags (Duplicates tab): groups of terms that only differ in case, accents, spacing, punctuation or a plural s. Pick the one to keep, merge the checked groups, and one Undo brings every merged-away term back. Optional guard: a new tag that nearly repeats an existing one uses the existing one, in the block editor tag field too
+- Move terms to another taxonomy (Move tab): turn tags into categories or back. The terms keep their ID and their posts, the old archive address redirects to the new one, and one Undo puts everything back
 - **Same ID** on restore, so navigation blocks, widgets and shortcodes that store the ID work again
-- **Everything comes back**: term meta, posts (in the same order), child terms and menu links in their menu position
+- Everything comes back: term meta, posts (in the same order), child terms and menu links in their menu position
 - Posts that only got **Uncategorized** because of the delete lose it again
-- **Tools > Axle Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
+- **Tools > Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
 - Kept for **7, 30, 90 or 365 days** (a select at the top of the screen that saves when you change it), then a daily task deletes them for good
 - Big merges and restores run in batches in the background, with a progress bar
 - Each taxonomy's own capabilities decide who sees, restores, deletes or merges its terms
@@ -74,6 +78,9 @@ wp axle-category-tag-trash delete --all
 wp axle-category-tag-trash redirects list --taxonomy=category
 wp axle-category-tag-trash old-addresses --min=10
 wp axle-category-tag-trash redirect-old 42 --term=12
+wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1 --dry-run
+wp axle-category-tag-trash duplicates --taxonomy=post_tag --merge
+wp axle-category-tag-trash move news events --from=post_tag --to=category
 ```
 
 ## Screenshots
@@ -89,6 +96,7 @@ wp axle-category-tag-trash redirect-old 42 --term=12
   </tr>
   <tr>
     <td width="50%" valign="top"><img src=".wordpress-org/screenshot-5.png" alt="The Redirects tab"><br><sub>The Redirects tab</sub></td>
+    <td width="50%" valign="top"><img src=".wordpress-org/screenshot-6.png" alt="Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address"><br><sub>Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address</sub></td>
   </tr>
 </table>
 
@@ -115,8 +123,13 @@ src/
 ├── Merger.php           merges one term into another, in batches
 ├── Access.php           per-taxonomy capability checks
 ├── Redirects.php        old term addresses: record, match, redirect
+├── Cleanup.php          finds and deletes unused terms in batches
+├── Duplicates.php       near-duplicate groups, merge groups, guard
+├── Mover.php            moves terms to another taxonomy, with Undo
 ├── Trash.php            storage (a hidden post type) and queries
 ├── Purger.php           daily cleanup after the retention period
+├── Abilities.php        read-only abilities: list the trash, preview a merge
+├── Request.php          read-only query arguments, unslashed and sanitized
 ├── Health/              Site Health test for stuck background jobs
 ├── Admin/               trash screen, merge screen, list table, Undo notices
 └── Cli/Command.php      wp axle-category-tag-trash
@@ -139,7 +152,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-read-only-mode/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Read-Only Mode](https://github.com/aryanjasala/axle-read-only-mode) | Read-only mode for WordPress during migrations and deploys |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |
 | <img src="https://raw.githubusercontent.com/aryanjasala/activity-log-with-undo/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Activity Log with Undo](https://github.com/aryanjasala/activity-log-with-undo) | An activity log where every change you can reverse has an Undo button |
-| <img src="https://raw.githubusercontent.com/aryanjasala/agent-governance/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Agent Governance](https://github.com/aryanjasala/agent-governance) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-agent-approvals/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Agent Approvals](https://github.com/aryanjasala/axle-agent-approvals) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-ai-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle AI Guard](https://github.com/aryanjasala/axle-ai-guard) | See and control every AI call your plugins make: cost, data sent, budgets and a kill switch |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-config-sync/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Config Sync](https://github.com/aryanjasala/axle-config-sync) | Keep settings in git, diff them against the live site, apply with a preview and undo |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-leftovers/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Leftovers](https://github.com/aryanjasala/axle-leftovers) | Find what deleted plugins and themes left behind, see who owns it and why, and clean it up with undo |
@@ -147,11 +160,12 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-review/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Review](https://github.com/aryanjasala/axle-review) | Share drafts through private links, collect outside feedback as block Notes, and know when an approval is out of date |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-runtime-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Runtime Doctor](https://github.com/aryanjasala/axle-runtime-doctor) | Check OPcache coverage, the object cache, PHP support and limits, cron and more, with the fix for your host |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-smoke-test/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Smoke Test](https://github.com/aryanjasala/axle-smoke-test) | Check key pages after every update or deploy, see what broke and roll it back |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Everything WordPress deletes for good goes to a trash first, and comes back with its original ID |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Doctor](https://github.com/aryanjasala/block-doctor) | Scan the site for broken blocks and fix them in bulk, with undo. See which posts use each block before you switch a plugin off |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-theme-ops/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Theme Ops](https://github.com/aryanjasala/block-theme-ops) | Find Site Editor changes that override your theme files, see the diff, reset them, send them to Git, move them to another site or lock them |
 | <img src="https://raw.githubusercontent.com/aryanjasala/role-right-sizer/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Role Right-Sizer](https://github.com/aryanjasala/role-right-sizer) | Recommends the smallest role each user needs, from what they actually do |
 | <img src="https://raw.githubusercontent.com/aryanjasala/update-rehearsal/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Update Rehearsal](https://github.com/aryanjasala/update-rehearsal) | Try plugin, theme, core and PHP updates, a new plugin, or life without one, on a disposable copy of your site in WordPress Playground first |
-| <img src="https://raw.githubusercontent.com/aryanjasala/user-session-manager/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [User Session Manager](https://github.com/aryanjasala/user-session-manager) | See every device signed in, sign out one, and limit sessions per role |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-sessions/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Sessions](https://github.com/aryanjasala/axle-sessions) | See every device signed in, sign out one, and limit sessions per role |
 
 ## License
 

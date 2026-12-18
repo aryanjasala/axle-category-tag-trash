@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Redirects;
+use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Service;
 
 defined( 'ABSPATH' ) || exit;
@@ -20,6 +21,11 @@ final class RedirectsTab implements Service {
 
 	private const NONCE = 'axle_category_tag_trash_redirect_to';
 	private const FIELD = 'axle_category_tag_trash_redirect_to';
+
+	/**
+	 * Hidden field with the target the select showed, so a save only writes a real change.
+	 */
+	private const SHOWN = 'axle_category_tag_trash_redirect_shown';
 
 	/**
 	 * Redirects.
@@ -104,29 +110,33 @@ final class RedirectsTab implements Service {
 		 * @param int    $limit    Default 200.
 		 * @param string $taxonomy Taxonomy name.
 		 */
-		$limit = max( 1, (int) apply_filters( 'axle_category_tag_trash_redirect_choices_limit', 200, (string) $taxonomy ) );
+		$limit  = max( 1, (int) apply_filters( 'axle_category_tag_trash_redirect_choices_limit', 200, (string) $taxonomy ) );
+		$saved  = (int) get_term_meta( $term->term_id, Redirects::TARGET_META, true );
+		$target = $saved && $saved !== (int) $term->term_id ? get_term( $saved, (string) $taxonomy ) : null;
+		$shown  = $target instanceof \WP_Term ? $saved : 0;
+		$html   = (string) wp_dropdown_categories(
+			array(
+				'taxonomy'          => $taxonomy,
+				'name'              => self::FIELD,
+				'id'                => self::FIELD,
+				'hide_empty'        => 0,
+				'hierarchical'      => is_taxonomy_hierarchical( $taxonomy ),
+				'orderby'           => 'name',
+				'number'            => $limit,
+				'exclude'           => array( (int) $term->term_id ), // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- A term list, one ID.
+				'selected'          => $shown,
+				'show_option_none'  => __( 'Do nothing, the old address shows a 404', 'axle-category-tag-trash' ),
+				'option_none_value' => '0',
+				'echo'              => 0,
+			)
+		);
 		?>
 		<tr class="form-field">
 			<th scope="row"><label for="<?php echo esc_attr( self::FIELD ); ?>"><?php esc_html_e( 'If this term is deleted', 'axle-category-tag-trash' ); ?></label></th>
 			<td>
 				<?php wp_nonce_field( self::NONCE, self::NONCE . '_nonce' ); ?>
-				<?php
-				wp_dropdown_categories(
-					array(
-						'taxonomy'          => $taxonomy,
-						'name'              => self::FIELD,
-						'id'                => self::FIELD,
-						'hide_empty'        => 0,
-						'hierarchical'      => is_taxonomy_hierarchical( $taxonomy ),
-						'orderby'           => 'name',
-						'number'            => $limit,
-						'exclude'           => array( (int) $term->term_id ), // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- A term list, one ID.
-						'selected'          => (int) get_term_meta( $term->term_id, Redirects::TARGET_META, true ),
-						'show_option_none'  => __( 'Do nothing, the old address shows a 404', 'axle-category-tag-trash' ),
-						'option_none_value' => '0',
-					)
-				);
-				?>
+				<input type="hidden" name="<?php echo esc_attr( self::SHOWN ); ?>" value="<?php echo esc_attr( (string) $shown ); ?>">
+				<?php echo wp_kses( self::with_saved_option( $html, $target instanceof \WP_Term ? $target : null ), self::select_tags() ); ?>
 				<p class="description"><?php esc_html_e( 'Send this term\'s address to another term if you delete this one. Slug changes and merges redirect on their own.', 'axle-category-tag-trash' ); ?></p>
 			</td>
 		</tr>
@@ -152,7 +162,15 @@ final class RedirectsTab implements Service {
 		}
 
 		$target = isset( $_POST[ self::FIELD ] ) ? absint( $_POST[ self::FIELD ] ) : 0;
-		$found  = $target && $target !== $term_id ? get_term( $target, $term->taxonomy ) : null;
+		$shown  = isset( $_POST[ self::SHOWN ] ) ? absint( $_POST[ self::SHOWN ] ) : -1;
+
+		// Unchanged since the form was shown: keep what is saved. A target the list
+		// could not show, or one that is in the trash for now, is not lost this way.
+		if ( $target === $shown ) {
+			return;
+		}
+
+		$found = $target && $target !== $term_id ? get_term( $target, $term->taxonomy ) : null;
 
 		if ( $found instanceof \WP_Term ) {
 			update_term_meta( $term_id, Redirects::TARGET_META, $target );
@@ -162,16 +180,56 @@ final class RedirectsTab implements Service {
 	}
 
 	/**
+	 * Adds the saved target to the select when the list of choices left it out.
+	 *
+	 * The list only holds the first terms by name, so a target further down
+	 * would otherwise show as "Do nothing", and saving the term would erase it.
+	 *
+	 * @param string        $html   The select from wp_dropdown_categories().
+	 * @param \WP_Term|null $target The saved target.
+	 * @return string
+	 */
+	public static function with_saved_option( string $html, ?\WP_Term $target ): string {
+		if ( ! $target || false !== strpos( $html, 'value="' . (int) $target->term_id . '"' ) ) {
+			return $html;
+		}
+
+		$option = sprintf( '<option class="level-0" value="%d" selected="selected">%s</option>', (int) $target->term_id, esc_html( $target->name ) );
+		$after  = strpos( $html, '</option>' );
+
+		return false === $after ? $html : substr_replace( $html, '</option>' . $option, $after, strlen( '</option>' ) );
+	}
+
+	/**
+	 * Markup allowed in the select of terms.
+	 *
+	 * @return array<string, array<string, bool>>
+	 */
+	public static function select_tags(): array {
+		return array(
+			'select' => array(
+				'name'  => true,
+				'id'    => true,
+				'class' => true,
+			),
+			'option' => array(
+				'value'    => true,
+				'class'    => true,
+				'selected' => true,
+			),
+		);
+	}
+
+	/**
 	 * Prints the tab.
 	 */
 	public function render(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filters and display values set by our own redirect.
-		$search  = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-		$page    = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
-		$removed = isset( $_GET['actt_redirect_removed'] ) ? absint( $_GET['actt_redirect_removed'] ) : 0;
-		$undone  = isset( $_GET['actt_redirect_undone'] ) ? absint( $_GET['actt_redirect_undone'] ) : 0;
-		$error   = isset( $_GET['actt_redirect_error'] ) ? sanitize_text_field( wp_unslash( $_GET['actt_redirect_error'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// Read-only filters, and display values set by our own redirect.
+		$search  = Request::text( 's' );
+		$page    = max( 1, Request::int( 'paged' ) );
+		$removed = Request::int( 'actt_redirect_removed' );
+		$undone  = Request::int( 'actt_redirect_undone' );
+		$error   = implode( ' ', Messages::take()['errors'] );
 
 		/**
 		 * Filters how many redirects the Redirects tab shows on a page.
@@ -206,15 +264,16 @@ final class RedirectsTab implements Service {
 		endif;
 		?>
 
-		<form method="get" class="axle-toolbar">
+		<form method="get">
 			<input type="hidden" name="page" value="<?php echo esc_attr( TrashPage::SLUG ); ?>">
 			<input type="hidden" name="view" value="redirects">
-			<span class="axle-toolbar__end">
+			<p class="search-box">
 				<label class="screen-reader-text" for="actt-redirect-search"><?php esc_html_e( 'Search redirects', 'axle-category-tag-trash' ); ?></label>
 				<input type="search" id="actt-redirect-search" name="s" value="<?php echo esc_attr( $search ); ?>">
 				<button type="submit" class="button"><?php esc_html_e( 'Search redirects', 'axle-category-tag-trash' ); ?></button>
-			</span>
+			</p>
 		</form>
+		<br class="clear">
 
 		<?php if ( ! $found['items'] ) : ?>
 			<div class="axle-empty">
@@ -227,10 +286,11 @@ final class RedirectsTab implements Service {
 		?>
 
 		<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Redirects', 'axle-category-tag-trash' ); ?>">
-			<table class="widefat striped actt-redirects">
+			<?php // Core's list-table markup: at 782 px and below the table folds to the old address, with a toggle for the rest. ?>
+			<table class="wp-list-table widefat striped table-view-list actt-redirects">
 				<thead>
 					<tr>
-						<th scope="col"><?php esc_html_e( 'Old address', 'axle-category-tag-trash' ); ?></th>
+						<th scope="col" class="column-primary"><?php esc_html_e( 'Old address', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'New address', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Why', 'axle-category-tag-trash' ); ?></th>
 						<th scope="col"><?php esc_html_e( 'Since', 'axle-category-tag-trash' ); ?></th>
@@ -241,8 +301,8 @@ final class RedirectsTab implements Service {
 				<tbody id="the-list">
 					<?php foreach ( $found['items'] as $row ) : ?>
 						<tr>
-							<td><code class="actt-old"><?php echo esc_html( '/' . $row['path'] . '/' ); ?></code></td>
-							<td>
+							<td class="column-primary"><code class="actt-old"><?php echo esc_html( '/' . $row['path'] . '/' ); ?></code><?php AxleUi::toggle_row(); ?></td>
+							<td data-colname="<?php esc_attr_e( 'New address', 'axle-category-tag-trash' ); ?>">
 								<?php if ( $row['target_gone'] ) : ?>
 									<span class="axle-badge axle-badge--warning"><?php esc_html_e( 'Target deleted', 'axle-category-tag-trash' ); ?></span>
 									<span class="axle-muted"><?php esc_html_e( 'This address shows a 404 until the term comes back.', 'axle-category-tag-trash' ); ?></span>
@@ -251,15 +311,15 @@ final class RedirectsTab implements Service {
 									<br><code class="actt-new"><?php echo esc_html( (string) wp_parse_url( $row['new_url'], PHP_URL_PATH ) ); ?></code>
 								<?php endif; ?>
 							</td>
-							<td><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
-							<td><?php echo wp_kses_post( AxleUi::relative_time( $row['created'] ) ); ?></td>
-							<td>
+							<td data-colname="<?php esc_attr_e( 'Why', 'axle-category-tag-trash' ); ?>"><?php echo esc_html( self::kind_label( $row['kind'] ) ); ?></td>
+							<td data-colname="<?php esc_attr_e( 'Since', 'axle-category-tag-trash' ); ?>"><?php echo wp_kses( AxleUi::relative_time( $row['created'] ), Markup::time() ); ?></td>
+							<td data-colname="<?php esc_attr_e( 'Hits', 'axle-category-tag-trash' ); ?>">
 								<?php echo esc_html( number_format_i18n( $row['hits'] ) ); ?>
 								<?php if ( $row['last_hit'] ) : ?>
-									<br><span class="axle-muted"><?php echo wp_kses_post( AxleUi::relative_time( $row['last_hit'] ) ); ?></span>
+									<br><span class="axle-muted"><?php echo wp_kses( AxleUi::relative_time( $row['last_hit'] ), Markup::time() ); ?></span>
 								<?php endif; ?>
 							</td>
-							<td>
+							<td data-colname="<?php esc_attr_e( 'Remove', 'axle-category-tag-trash' ); ?>">
 								<?php if ( Access::can( $row['taxonomy'], Access::REDIRECTS ) ) : ?>
 									<a
 										class="button button-small actt-delete"
@@ -359,7 +419,7 @@ final class RedirectsTab implements Service {
 		}
 
 		if ( '' !== $error ) {
-			printf( '<div class="notice notice-error" role="alert"><p>%s</p></div>', esc_html( $error ) );
+			printf( '<div class="notice notice-error is-dismissible" role="alert"><p>%s</p></div>', esc_html( $error ) );
 		}
 	}
 
@@ -376,14 +436,14 @@ final class RedirectsTab implements Service {
 		if ( 'redirect_undo' === $task ) {
 			$args['actt_redirect_undone'] = $this->redirects->undo( $user_id );
 			if ( ! $args['actt_redirect_undone'] ) {
-				$args['actt_redirect_error'] = rawurlencode( __( 'There is nothing to undo. The undo link expires after a few minutes.', 'axle-category-tag-trash' ) );
+				$args += Messages::stash( array(), array( __( 'There is nothing to undo. The undo link expires after a few minutes.', 'axle-category-tag-trash' ) ) );
 			}
 		} else {
 			$key   = Redirects::resolve_key( $id );
 			$entry = '' !== $key ? ( Redirects::all()[ $key ] ?? null ) : null;
 
 			if ( ! $entry ) {
-				$args['actt_redirect_error'] = rawurlencode( __( 'That redirect is already gone.', 'axle-category-tag-trash' ) );
+				$args += Messages::stash( array(), array( __( 'That redirect is already gone.', 'axle-category-tag-trash' ) ) );
 			} elseif ( ! Access::can( $entry['taxonomy'], Access::REDIRECTS ) ) {
 				wp_die( esc_html__( 'Sorry, you are not allowed to remove redirects of this taxonomy.', 'axle-category-tag-trash' ), 403 );
 			} else {

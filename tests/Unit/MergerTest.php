@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for the rules of merging terms, and the abilities that expose it.
+ * Tests for the rules of merging terms, and the read-only abilities about it.
  *
  * @package AryanX\Axle\CategoryTagTrash
  */
@@ -9,9 +9,6 @@ namespace AryanX\Axle\CategoryTagTrash\Tests\Unit;
 
 use AryanX\Axle\CategoryTagTrash\Abilities;
 use AryanX\Axle\CategoryTagTrash\Merger;
-use AryanX\Axle\CategoryTagTrash\OldAddresses;
-use AryanX\Axle\CategoryTagTrash\Redirects;
-use AryanX\Axle\CategoryTagTrash\Restorer;
 use AryanX\Axle\CategoryTagTrash\Settings;
 use AryanX\Axle\CategoryTagTrash\Trash;
 use Brain\Monkey\Filters;
@@ -188,20 +185,21 @@ final class MergerTest extends TestCase {
 	}
 
 	public function test_a_user_who_manages_tags_but_not_a_custom_taxonomy_cannot_list_or_merge_it(): void {
-		$trash     = new Trash( new Settings() );
-		$abilities = new Abilities( $trash, new Restorer( $trash ), $this->merger(), new Redirects(), new OldAddresses( $trash, new Redirects() ) );
+		$abilities = new Abilities( new Trash( new Settings() ), $this->merger() );
 
 		$this->assertTrue( $abilities->can_merge( array( 'taxonomy' => 'category', 'source' => 2, 'target' => 3 ) ) );
 		$this->assertFalse( $abilities->can_merge( array( 'taxonomy' => 'product_brand', 'source' => 2, 'target' => 3 ) ) );
 
-		$result = $abilities->list_items( array( 'taxonomy' => 'product_brand' ) );
-		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'axle_category_tag_trash_forbidden', $result->get_error_code() );
+		$this->assertTrue( $abilities->can_list( array() ) );
+		$this->assertTrue( $abilities->can_list( array( 'taxonomy' => 'category' ) ) );
+		$this->assertFalse( $abilities->can_list( array( 'taxonomy' => 'product_brand' ) ) );
+
+		$this->caps = array();
+		$this->assertFalse( $abilities->can_list( array() ) );
 	}
 
 	public function test_merging_needs_the_right_to_delete_the_source_and_edit_the_target(): void {
-		$trash     = new Trash( new Settings() );
-		$abilities = new Abilities( $trash, new Restorer( $trash ), $this->merger(), new Redirects(), new OldAddresses( $trash, new Redirects() ) );
+		$abilities = new Abilities( new Trash( new Settings() ), $this->merger() );
 		$input     = array(
 			'taxonomy' => 'category',
 			'source'   => 2,

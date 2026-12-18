@@ -179,19 +179,19 @@ test.describe( 'Old term links keep working', () => {
 		expect( paths() ).toEqual( [] );
 	} );
 
-	test( 'abilities list and remove redirects', async () => {
+	test( 'no ability lists or removes redirects', async () => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 
 		const id = term( 'category', 'Ability before' );
 		wp( 'term', 'update', 'category', String( id ), '--slug=ability-after' );
 
-		const listed = JSON.parse( wpEval( "wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/list-redirects' )->execute( array() ) );" ) );
-		expect( listed.total ).toBe( 1 );
-		expect( listed.items[ 0 ].path ).toBe( 'category/ability-before' );
-		expect( listed.items[ 0 ].new_url ).toContain( '/category/ability-after/' );
+		const names = JSON.parse( wpEval( "echo wp_json_encode( array_values( array_map( function ( $ability ) { return $ability->get_name(); }, wp_get_abilities() ) ) );" ) );
+		expect( names ).not.toContain( 'axle-category-tag-trash/list-redirects' );
+		expect( names ).not.toContain( 'axle-category-tag-trash/remove-redirect' );
 
-		const removed = JSON.parse( wpEval( "wp_set_current_user( 1 ); echo wp_json_encode( wp_get_ability( 'axle-category-tag-trash/remove-redirect' )->execute( array( 'path' => 'category/ability-before' ) ) );" ) );
-		expect( removed.removed ).toBe( true );
+		// WP-CLI and the Redirects tab still do both.
+		expect( paths() ).toEqual( [ 'category/ability-before' ] );
+		wp( 'axle-category-tag-trash', 'redirects', 'remove', 'category/ability-before' );
 		expect( paths() ).toEqual( [] );
 	} );
 } );

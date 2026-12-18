@@ -76,11 +76,24 @@ final class Snapshot {
 	public string $description = '';
 
 	/**
-	 * Parent term ID.
+	 * Parent term ID, as it was before anything in the same delete moved the term.
+	 *
+	 * When a parent and its child are deleted in one request (a bulk delete),
+	 * WordPress moves the child up a level before deleting it. This is the
+	 * parent it had before that.
 	 *
 	 * @var int
 	 */
 	public int $parent = 0;
+
+	/**
+	 * Parent term ID at the moment of the delete, where WordPress moved the child terms to.
+	 *
+	 * -1 in snapshots saved before 3.2.0, which only kept $parent.
+	 *
+	 * @var int
+	 */
+	public int $deleted_parent = -1;
 
 	/**
 	 * Term group.
@@ -168,6 +181,23 @@ final class Snapshot {
 	 * @var array[]
 	 */
 	public array $menu_items = array();
+
+	/**
+	 * Data other plugins keep about the term outside term meta, such as its
+	 * language, keyed by plugin. See axle_category_tag_trash_snapshot_extra.
+	 *
+	 * @var array<string, mixed>
+	 */
+	public array $extra = array();
+
+	/**
+	 * Parent at the moment of the delete, where WordPress moved the child terms to.
+	 *
+	 * @return int
+	 */
+	public function children_moved_to(): int {
+		return $this->deleted_parent >= 0 ? $this->deleted_parent : $this->parent;
+	}
 
 	/**
 	 * Builds a snapshot from stored data.

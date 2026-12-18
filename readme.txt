@@ -2,13 +2,13 @@
 Contributors: aryanjasala
 Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.0.0
+Stable tag: 3.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A trash for categories, tags and custom terms. Deleted a category by mistake? Restore it with its posts, child terms and menu links.
+A trash for categories, tags and custom terms. Restore a deleted term with its posts, child terms and menu links.
 
 == Description ==
 
@@ -16,7 +16,7 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 
 Axle Category & Tag Trash keeps every deleted term for 30 days (or 7, 90 or 365, your choice, from a select at the top of the trash screen that saves when you change it).
 
-**Undo** appears the moment you delete a term, on the Categories, Tags or any other term screen, for single and bulk deletes. **Restore** later from Tools > Axle Category & Tag Trash puts back:
+**Undo** appears the moment you delete a term, on the Categories, Tags or any other term screen, for single and bulk deletes. **Restore** later from Tools > Category & Tag Trash puts back:
 
 * the term itself, with the **same ID**, name, slug, description and parent,
 * all of its term meta (colours, images, SEO fields stored by other plugins),
@@ -27,13 +27,17 @@ Axle Category & Tag Trash keeps every deleted term for 30 days (or 7, 90 or 365,
 
 Keeping the same ID matters: navigation blocks, widgets and shortcodes that point to the term by ID work again without editing them.
 
+**Before you delete, see what still points at it.** Deleting a category that a Query Loop on your home page filters by leaves that section empty, and a navigation link to it starts leading to a page that is not found. WordPress says nothing about either. When you delete a term from its row or in bulk, the plugin first lists the places that use it: Query Loops and Latest Posts blocks that filter by it, navigation links and menu links to it, widgets, and links to its address in posts and pages. Pick where its old address should go right there, then delete, or cancel. A term that nothing uses is deleted the way WordPress always does it. The term's edit screen shows the same list.
+
 **Merge** terms when you have the same thing twice: "WordPress", "wordpress" and "Word Press" as three tags. Choose "Merge into..." on a term, or in the bulk actions, pick the term to keep and read the preview. Every post of the old term moves to the one you kept, and the old term goes to the trash. If it was the wrong call, "Undo merge" brings the old term back on all its posts and takes the other term off only the posts that got it through the merge. Posts that already had both keep both. Big merges run in the background with a progress bar.
 
-**Old links keep working.** Change a category's slug, move it under another parent, or merge it, and its old address sends visitors and search engines to the new one with a 301 redirect, instead of a 404. Feeds and numbered pages of the old address are sent along. The **Redirects** tab on Tools > Axle Category & Tag Trash lists each old address with its new address, why it redirects, since when and how many times it was used. Remove one and use Undo if that was a mistake. To redirect a term you are about to delete, pick a target under "If this term is deleted" on its edit screen. If you rename a term twice, the first old address goes straight to the last one, so redirects never chain.
+**Old links keep working.** Change a category's slug, move it under another parent, or merge it, and its old address sends visitors and search engines to the new one with a 301 redirect, instead of a 404. Feeds and numbered pages of the old address are sent along. The **Redirects** tab on Tools > Category & Tag Trash lists each old address with its new address, why it redirects, since when and how many times it was used. Remove one and use Undo if that was a mistake. To redirect a term you are about to delete, pick a target under "If this term is deleted" on its edit screen. If you rename a term twice, the first old address goes straight to the last one, so redirects never chain.
 
 **Deleted terms that still get visits.** When people land on the old address of a deleted category and get a 404, its trash row says so: "Old address visited 42 times this week". Choose "Redirect its old address..." on the row to send it to another term or to an address on your site, and use Undo if that was a mistake. Only addresses of trashed terms are counted, known bots are skipped, and a visit never writes to the database every time. Site Health tells you when a deleted term's address keeps getting visits. Counts and the redirect form only show to people who may change that taxonomy.
 
-Who can do what follows the taxonomy's own capabilities. A user who manages tags but not a custom taxonomy never sees, restores, deletes, merges or redirects that taxonomy's terms, on the screen or through the Abilities API.
+Who can do what follows the taxonomy's own capabilities. A user who manages tags but not a custom taxonomy never sees, restores, deletes, merges or redirects that taxonomy's terms.
+
+On WordPress 6.9 and later, AI agents and other Abilities API clients can list the trash and preview a merge, with the same per-taxonomy checks. They cannot change anything: restoring, deleting, merging and redirects happen in wp-admin or with WP-CLI.
 
 Works with categories, tags, WooCommerce product categories and attributes, and any custom taxonomy that has an admin screen.
 
@@ -41,9 +45,13 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 
 = Where to find it =
 
-* **Tools > Axle Category & Tag Trash** lists deleted terms with what they were attached to, who deleted them and when. Filter by taxonomy, search, restore or delete in bulk, see exactly which posts, child terms and menus a restore brings back, and empty the trash.
+* **Tools > Category & Tag Trash** lists deleted terms with what they were attached to, who deleted them and when. Filter by taxonomy, search, restore or delete in bulk, see exactly which posts, child terms and menus a restore brings back, and empty the trash.
 * Every category and tag screen has a link to it under the list, and "Merge into..." in each row and in the bulk actions.
+* Deleting a term that is still used shows where, before anything is deleted. Each term's edit screen lists the same places under "Where it is used".
 * The **Redirects** tab on the same screen lists the old term addresses that redirect.
+* The **Clean up** tab deletes terms that nothing uses (or only one post uses) in one go. They go to the trash, and one Undo brings the whole run back. Terms in a menu, with child terms, or that a redirect leads to are kept.
+* The **Duplicates** tab groups terms that only differ in capital letters, accents, spaces, punctuation or a plural s. Pick the one to keep and merge the groups you check, with one Undo. You can also switch on a guard so a new tag that nearly repeats an existing one uses the existing one, including in the block editor tag field.
+* The **Move** tab turns tags into categories, or the other way round. The terms keep their ID and their posts, the old archive address redirects to the new one, and one Undo puts everything back.
 * The Plugins screen has an "Open the trash" link in this plugin's row.
 
 = WP-CLI =
@@ -53,14 +61,27 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 * `wp axle-category-tag-trash restore <id>...`
 * `wp axle-category-tag-trash delete <id>...` or `wp axle-category-tag-trash delete --all`
 * `wp axle-category-tag-trash old-addresses --min=10` lists deleted terms whose old address gets visits
-* `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--url=/blog/`)
+* `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--address=/blog/`)
+* `wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1` (add `--dry-run` to preview)
+* `wp axle-category-tag-trash duplicates --taxonomy=post_tag` lists groups, add `--merge` to merge them
+* `wp axle-category-tag-trash move <term>... --from=post_tag --to=category` and `wp axle-category-tag-trash move-undo <id>`
 * `wp axle-category-tag-trash redirects list` and `wp axle-category-tag-trash redirects remove <old-path>...`
 
 **Try it before you install.** [try.axlewp.com/axle-category-tag-trash](https://try.axlewp.com/axle-category-tag-trash) opens a private WordPress in your browser with this plugin and some demo content.
 
+**Every hook and WP-CLI command** is in the [guide on axlewp.com](https://axlewp.com/docs/axle-category-tag-trash/).
+
 Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for running WordPress sites safely.
 
 == Frequently Asked Questions ==
+
+= Does moving a tag to a category keep its posts and its address? =
+
+Yes. The term keeps its ID, name, slug, description, meta and every post. The old archive address (for example /tag/news/) redirects to the new one (/category/news/). One Undo on the Move tab, or `wp axle-category-tag-trash move-undo`, puts the terms back. Data that other plugins keep outside the term, such as per-term SEO settings, does not move on its own.
+
+= Which terms does Clean up never delete? =
+
+Terms that are used by a menu, have child terms, or are the target of a redirect, and the default term. You can add your own with the `axle_category_tag_trash_cleanup_keep` filter, for example for terms a block or widget refers to by ID.
 
 = What does a merge change? =
 
@@ -84,7 +105,7 @@ No. They are stored in two options that WordPress does not load on a normal page
 
 = What happens if a new term uses the old slug on restore? =
 
-The restored term gets a unique slug instead, and Axle Category & Tag Trash tells you which one.
+The restored term gets a unique slug instead, and the trash screen tells you which one.
 
 = What if a post was deleted while the term was in the trash? =
 
@@ -96,11 +117,19 @@ Only posts that still have exactly the default category plus the restored term l
 
 = How long are terms kept? =
 
-30 days by default, then a daily task deletes them for good. Choose 7, 30, 90 or 365 days on the Axle Category & Tag Trash screen, or use the `axle_category_tag_trash_retention_days` filter.
+30 days by default, then a daily task deletes them for good. Choose 7, 30, 90 or 365 days on the Category & Tag Trash screen, or use the `axle_category_tag_trash_retention_days` filter.
 
 = Can I leave a taxonomy out? =
 
 Use the `axle_category_tag_trash_supports_taxonomy` filter. Menus are never kept, because deleting a menu removes its items first.
+
+= Does a restored term keep its language on a multilingual site? =
+
+With Polylang, yes: a restored category or tag gets its language back and is linked to its translations again. Plugins that keep other data about a term outside term meta can keep it through a delete and a restore with the `axle_category_tag_trash_snapshot_extra` filter.
+
+= Which places does the delete check look at? =
+
+Templates, template parts, patterns and navigation menus made in the Site Editor, posts, pages and other content, classic menus, and widgets in the theme's widget areas. In blocks it finds Query Loops that show or hide the term's posts, Latest Posts blocks, and navigation links to the term. It also finds links to the term's address. Posts are read from the 2,000 most recently changed ones, so the check stays quick on a big site; the `axle_category_tag_trash_usage_posts_checked` filter changes that. Shortcodes and blocks from other plugins are not read, and the `axle_category_tag_trash_usage` filter lets a plugin add its own places.
 
 = Does it work for a tag on thousands of posts? =
 
@@ -113,8 +142,24 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 3. What a restore brings back.
 4. Redirecting the old address of a deleted category.
 5. The Redirects tab.
+6. Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address.
 
 == Changelog ==
+
+= 3.2.0 =
+* New: before a term is deleted, show what still points at it
+* Fix: restore whole branches, one restore at a time, and only say what really happened
+* Fix: open the phone toolbar's Axle menus from the bar's edge
+* Fix: match WordPress core layout on every screen size
+
+= 3.1.1 =
+* Fix: rename the redirect-old --url flag
+
+= 3.1.0 =
+* Fix: meet WordPress.org guidelines and keep abilities read-only
+* New: redirect old addresses of deleted terms that still get visits
+* New: old term links keep working with a Redirects tab
+* New: merge terms with undo, and per-taxonomy access checks
 
 = 3.0.0 =
 * Changed (breaking change): rename to Axle Category & Tag Trash for WordPress.org

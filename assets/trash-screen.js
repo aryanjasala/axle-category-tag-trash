@@ -71,6 +71,7 @@
 		var text = document.createElement( 'p' );
 		text.id = id;
 		var title = document.createElement( 'strong' );
+		title.className = 'axle-confirm__title';
 		title.textContent = link.getAttribute( 'data-title' );
 		text.appendChild( title );
 		text.appendChild( document.createTextNode( ' ' + link.getAttribute( 'data-body' ) ) );
