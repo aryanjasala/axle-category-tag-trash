@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash;
 
 use AryanX\Axle\CategoryTagTrash\Admin\DeleteCheck;
 use AryanX\Axle\CategoryTagTrash\Admin\TermScreen;
+use AryanX\Axle\CategoryTagTrash\Admin\ToolsTabs;
 use AryanX\Axle\CategoryTagTrash\Admin\TrashPage;
 use AryanX\Axle\CategoryTagTrash\Cli\Command;
 use AryanX\Axle\CategoryTagTrash\Health\SiteHealth;
@@ -71,6 +72,27 @@ final class Plugin {
 	private OldAddresses $old_addresses;
 
 	/**
+	 * Near-duplicate terms.
+	 *
+	 * @var Duplicates
+	 */
+	private Duplicates $duplicates;
+
+	/**
+	 * Clean-up of unused terms.
+	 *
+	 * @var Cleanup
+	 */
+	private Cleanup $cleanup;
+
+	/**
+	 * Moving terms to another taxonomy.
+	 *
+	 * @var Mover
+	 */
+	private Mover $mover;
+
+	/**
 	 * Starts the plugin. Runs on `plugins_loaded`.
 	 */
 	public static function boot(): void {
@@ -100,6 +122,9 @@ final class Plugin {
 
 		$this->redirects     = new Redirects();
 		$this->old_addresses = new OldAddresses( $this->trash, $this->redirects );
+		$this->duplicates    = new Duplicates( $this->merger );
+		$this->cleanup       = new Cleanup( $this->trash );
+		$this->mover         = new Mover( $this->redirects );
 	}
 
 	/**
@@ -127,6 +152,33 @@ final class Plugin {
 	 */
 	public function merger(): Merger {
 		return $this->merger;
+	}
+
+	/**
+	 * Near-duplicate terms, for other plugins.
+	 *
+	 * @return Duplicates
+	 */
+	public function duplicates(): Duplicates {
+		return $this->duplicates;
+	}
+
+	/**
+	 * Clean-up of unused terms, for other plugins.
+	 *
+	 * @return Cleanup
+	 */
+	public function cleanup(): Cleanup {
+		return $this->cleanup;
+	}
+
+	/**
+	 * Moving terms between taxonomies, for other plugins.
+	 *
+	 * @return Mover
+	 */
+	public function mover_between_taxonomies(): Mover {
+		return $this->mover;
 	}
 
 	/**
@@ -160,7 +212,8 @@ final class Plugin {
 			$this->redirects,
 			new HitCounter(),
 			$this->old_addresses,
-			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses ),
+			$this->duplicates,
+			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover ) ),
 			new TermScreen( $this->trash, $this->restorer ),
 			new DeleteCheck( $this->trash, new Usage() ),
 			new Abilities( $this->trash, $this->merger ),
@@ -173,7 +226,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses ) );
+			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, $this->cleanup, $this->duplicates, $this->mover ) );
 		}
 	}
 }

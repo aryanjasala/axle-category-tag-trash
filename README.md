@@ -41,6 +41,9 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 - **Redirects tab** on the same screen: old address, new address, why, since when and how many hits, with Remove and Undo. Redirects follow the term, so renaming twice never makes a chain
 - Redirect on delete: pick a term on the edit screen under "If this term is deleted", and the deleted term's address goes there
 - Deleted terms that still get visits: the trash row says "Old address visited 42 times this week" (people only, known bots skipped, no write on every request), with "Redirect its old address..." to send it to a term or an address on the site, and Undo. Site Health flags addresses that keep getting visits
+- Clean up unused tags (Clean up tab): delete the terms nothing uses, or only one post uses, in one go. Terms in a menu, with child terms or that a redirect leads to stay. They land in the trash and one Undo brings the whole run back
+- Duplicate tags (Duplicates tab): groups of terms that only differ in case, accents, spacing, punctuation or a plural s. Pick the one to keep, merge the checked groups, and one Undo brings every merged-away term back. Optional guard: a new tag that nearly repeats an existing one uses the existing one, in the block editor tag field too
+- Move terms to another taxonomy (Move tab): turn tags into categories or back. The terms keep their ID and their posts, the old archive address redirects to the new one, and one Undo puts everything back
 - **Same ID** on restore, so navigation blocks, widgets and shortcodes that store the ID work again
 - Everything comes back: term meta, posts (in the same order), child terms and menu links in their menu position
 - Posts that only got **Uncategorized** because of the delete lose it again
@@ -75,6 +78,9 @@ wp axle-category-tag-trash delete --all
 wp axle-category-tag-trash redirects list --taxonomy=category
 wp axle-category-tag-trash old-addresses --min=10
 wp axle-category-tag-trash redirect-old 42 --term=12
+wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1 --dry-run
+wp axle-category-tag-trash duplicates --taxonomy=post_tag --merge
+wp axle-category-tag-trash move news events --from=post_tag --to=category
 ```
 
 ## Screenshots
@@ -117,6 +123,9 @@ src/
 ├── Merger.php           merges one term into another, in batches
 ├── Access.php           per-taxonomy capability checks
 ├── Redirects.php        old term addresses: record, match, redirect
+├── Cleanup.php          finds and deletes unused terms in batches
+├── Duplicates.php       near-duplicate groups, merge groups, guard
+├── Mover.php            moves terms to another taxonomy, with Undo
 ├── Trash.php            storage (a hidden post type) and queries
 ├── Purger.php           daily cleanup after the retention period
 ├── Abilities.php        read-only abilities: list the trash, preview a merge

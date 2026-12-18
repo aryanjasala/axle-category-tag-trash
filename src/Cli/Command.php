@@ -8,7 +8,10 @@
 namespace AryanX\Axle\CategoryTagTrash\Cli;
 
 use AryanX\Axle\CategoryTagTrash\Access;
+use AryanX\Axle\CategoryTagTrash\Cleanup;
+use AryanX\Axle\CategoryTagTrash\Duplicates;
 use AryanX\Axle\CategoryTagTrash\Merger;
+use AryanX\Axle\CategoryTagTrash\Mover;
 use AryanX\Axle\CategoryTagTrash\OldAddresses;
 use AryanX\Axle\CategoryTagTrash\Purger;
 use AryanX\Axle\CategoryTagTrash\Redirects;
@@ -65,6 +68,27 @@ final class Command {
 	private OldAddresses $old_addresses;
 
 	/**
+	 * Clean-up of unused terms.
+	 *
+	 * @var Cleanup
+	 */
+	private Cleanup $cleanup;
+
+	/**
+	 * Near-duplicate terms.
+	 *
+	 * @var Duplicates
+	 */
+	private Duplicates $duplicates;
+
+	/**
+	 * Moving terms between taxonomies.
+	 *
+	 * @var Mover
+	 */
+	private Mover $mover;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param Trash        $trash     Trashed terms.
@@ -73,8 +97,14 @@ final class Command {
 	 * @param Merger       $merger    Merging terms.
 	 * @param Redirects    $redirects     Old term addresses that redirect.
 	 * @param OldAddresses $old_addresses Visits to the old addresses of trashed terms.
+	 * @param Cleanup      $cleanup       Clean-up of unused terms.
+	 * @param Duplicates   $duplicates    Near-duplicate terms.
+	 * @param Mover        $mover         Moving terms between taxonomies.
 	 */
-	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses ) {
+	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, Cleanup $cleanup, Duplicates $duplicates, Mover $mover ) {
+		$this->cleanup       = $cleanup;
+		$this->duplicates    = $duplicates;
+		$this->mover         = $mover;
 		$this->old_addresses = $old_addresses;
 		$this->redirects     = $redirects;
 		$this->trash         = $trash;
@@ -214,6 +244,225 @@ final class Command {
 		if ( $result['item_id'] ) {
 			\WP_CLI::line( '  Undo: wp axle-category-tag-trash restore ' . $result['item_id'] );
 		}
+	}
+
+	/**
+	 * Deletes unused terms. They go to the trash, and restoring them undoes the run.
+	 *
+	 * Terms in a menu, with child terms, or that a redirect leads to are kept.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--taxonomy=<taxonomy>]
+	 * : Taxonomy. Default post_tag.
+	 *
+	 * [--max-posts=<n>]
+	 * : Count terms with at most this many posts as unused, 0 or 1. Default 0.
+	 *
+	 * [--dry-run]
+	 * : List what would go and change nothing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-category-tag-trash cleanup --dry-run
+	 *     wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function cleanup( array $args, array $assoc_args ): void {
+		$taxonomy  = Access::taxonomy_name( $assoc_args['taxonomy'] ?? 'post_tag' );
+		$max_posts = isset( $assoc_args['max-posts'] ) ? absint( $assoc_args['max-posts'] ) : 0;
+
+		if ( ! empty( $assoc_args['dry-run'] ) ) {
+			$found = $this->cleanup->find( $taxonomy, $max_posts );
+			if ( is_wp_error( $found ) ) {
+				\WP_CLI::error( $found->get_error_message() );
+			}
+
+			\WP_CLI::line( sprintf( '%d unused terms, %d in the next run.', $found['total'], count( $found['ids'] ) ) );
+			return;
+		}
+
+		$total = 0;
+		$items = array();
+		$guard = 0;
+		do {
+			$result = $this->cleanup->run( $taxonomy, $max_posts );
+			if ( is_wp_error( $result ) ) {
+				\WP_CLI::error( $result->get_error_message() );
+			}
+
+			$total += $result['deleted'];
+			$items  = array_merge( $items, $result['items'] );
+		} while ( $result['remaining'] > 0 && $result['deleted'] > 0 && ++$guard < 1000 );
+
+		\WP_CLI::success( sprintf( '%d unused terms went to the trash.', $total ) );
+		if ( $items ) {
+			\WP_CLI::line( '  Undo: wp axle-category-tag-trash restore ' . implode( ' ', $items ) );
+		}
+	}
+
+	/**
+	 * Finds near-duplicate terms, and merges them.
+	 *
+	 * Terms count as duplicates when they only differ in case, accents, spaces, punctuation
+	 * or a plural s. The most used term of a group is kept.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--taxonomy=<taxonomy>]
+	 * : Taxonomy. Default post_tag.
+	 *
+	 * [--merge]
+	 * : Merge each group into its most used term. Without it, only list the groups.
+	 *
+	 * [--format=<format>]
+	 * : table, csv, json or count when listing.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-category-tag-trash duplicates
+	 *     wp axle-category-tag-trash duplicates --merge
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function duplicates( array $args, array $assoc_args ): void {
+		$taxonomy = Access::taxonomy_name( $assoc_args['taxonomy'] ?? 'post_tag' );
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			\WP_CLI::error( 'Unknown taxonomy "' . $taxonomy . '".' );
+		}
+
+		$groups = $this->duplicates->groups( $taxonomy, PHP_INT_MAX );
+
+		if ( ! empty( $assoc_args['merge'] ) ) {
+			$items = array();
+			foreach ( $groups as $members ) {
+				$ids    = wp_list_pluck( $members, 'id' );
+				$merged = $this->duplicates->merge_group( $taxonomy, (int) $ids[0], array_slice( $ids, 1 ), true );
+				foreach ( $merged['errors'] as $error ) {
+					\WP_CLI::warning( $error );
+				}
+				$items = array_merge( $items, $merged['items'] );
+			}
+
+			\WP_CLI::success( sprintf( '%d duplicates merged.', count( $items ) ) );
+			if ( $items ) {
+				\WP_CLI::line( '  Undo: wp axle-category-tag-trash restore ' . implode( ' ', $items ) );
+			}
+			return;
+		}
+
+		$rows = array();
+		foreach ( $groups as $index => $members ) {
+			foreach ( $members as $position => $member ) {
+				$rows[] = array(
+					'group'   => $index + 1,
+					'term_id' => $member['id'],
+					'name'    => $member['name'],
+					'slug'    => $member['slug'],
+					'posts'   => $member['count'],
+					'keep'    => 0 === $position ? 'yes' : '',
+				);
+			}
+		}
+
+		if ( 'count' === ( $assoc_args['format'] ?? '' ) ) {
+			\WP_CLI::line( (string) count( $groups ) );
+			return;
+		}
+
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'group', 'term_id', 'name', 'slug', 'posts', 'keep' ) );
+	}
+
+	/**
+	 * Moves terms to another taxonomy, with their posts.
+	 *
+	 * The old archive addresses redirect to the new ones. Run `move-undo` with the printed ID to undo.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <term>...
+	 * : Term IDs or slugs in the source taxonomy.
+	 *
+	 * --from=<taxonomy>
+	 * : Taxonomy the terms are in, such as post_tag.
+	 *
+	 * --to=<taxonomy>
+	 * : Taxonomy they go to, such as category.
+	 *
+	 * [--dry-run]
+	 * : Show what would happen and change nothing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-category-tag-trash move news events --from=post_tag --to=category --dry-run
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function move( array $args, array $assoc_args ): void {
+		$from = Access::taxonomy_name( $assoc_args['from'] ?? '' );
+		$to   = Access::taxonomy_name( $assoc_args['to'] ?? '' );
+		$ids  = array();
+		foreach ( $args as $value ) {
+			$ids[] = $this->term_id( (string) $value, $from );
+		}
+
+		if ( ! empty( $assoc_args['dry-run'] ) ) {
+			$rows = $this->mover->preview( $from, $to, $ids );
+			if ( is_wp_error( $rows ) ) {
+				\WP_CLI::error( $rows->get_error_message() );
+			}
+
+			foreach ( $rows as $row ) {
+				\WP_CLI::line( sprintf( '%s: %d posts, %d child terms, %s', $row['name'], $row['posts'], $row['children'], '' === $row['problem'] ? 'would move' : 'skipped (' . $row['problem'] . ')' ) );
+			}
+			return;
+		}
+
+		$result = $this->mover->move( $from, $to, $ids );
+		if ( is_wp_error( $result ) ) {
+			\WP_CLI::error( $result->get_error_message() );
+		}
+
+		foreach ( $result['errors'] as $error ) {
+			\WP_CLI::warning( $error );
+		}
+
+		\WP_CLI::success( sprintf( '%d terms moved from %s to %s.', count( $result['moved'] ), $from, $to ) );
+		if ( $result['id'] ) {
+			\WP_CLI::line( '  Undo: wp axle-category-tag-trash move-undo ' . $result['id'] );
+		}
+	}
+
+	/**
+	 * Undoes a move of terms between taxonomies.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <id>
+	 * : Move ID that `move` printed.
+	 *
+	 * @subcommand move-undo
+	 *
+	 * @param array $args Positional arguments.
+	 */
+	public function move_undo( array $args ): void {
+		$result = $this->mover->undo( sanitize_key( $args[0] ) );
+		if ( is_wp_error( $result ) ) {
+			\WP_CLI::error( $result->get_error_message() );
+		}
+
+		foreach ( $result['errors'] as $error ) {
+			\WP_CLI::warning( $error );
+		}
+
+		\WP_CLI::success( sprintf( '%d terms are back in their old taxonomy.', count( $result['restored'] ) ) );
 	}
 
 	/**

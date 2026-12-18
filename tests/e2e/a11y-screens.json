@@ -1209,6 +1209,18 @@
     {
       "name": "Tools > Category & Tag Trash, redirect an old address that cannot be redirected",
       "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=redirect-old&item=999999"
+    },
+    {
+      "name": "Tools > Axle Category & Tag Trash, Clean up tab",
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=cleanup"
+    },
+    {
+      "name": "Tools > Axle Category & Tag Trash, Duplicates tab",
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=duplicates"
+    },
+    {
+      "name": "Tools > Axle Category & Tag Trash, Move tab",
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=move&from=post_tag&to=category"
     }
   ],
   "skip": {}
