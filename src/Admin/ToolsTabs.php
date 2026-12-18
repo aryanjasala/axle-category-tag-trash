@@ -195,7 +195,7 @@ final class ToolsTabs {
 				);
 			}
 			if ( '' !== $undo ) {
-				echo ' <a href="' . esc_url( TrashPage::undo_url( $undo, self::url( 'cleanup' ) ) ) . '">' . esc_html__( 'Undo', 'axle-category-tag-trash' ) . '</a>';
+				echo ' <a href="' . esc_url( TrashPage::undo_url( $undo ) ) . '">' . esc_html__( 'Undo', 'axle-category-tag-trash' ) . '</a>';
 			}
 			echo '</p></div>';
 		}
@@ -210,7 +210,7 @@ final class ToolsTabs {
 				)
 			);
 			if ( '' !== $undo ) {
-				echo ' <a href="' . esc_url( TrashPage::undo_url( $undo, self::url( 'duplicates' ) ) ) . '">' . esc_html__( 'Undo', 'axle-category-tag-trash' ) . '</a>';
+				echo ' <a href="' . esc_url( TrashPage::undo_url( $undo ) ) . '">' . esc_html__( 'Undo', 'axle-category-tag-trash' ) . '</a>';
 			}
 			echo '</p></div>';
 		}
@@ -483,7 +483,9 @@ final class ToolsTabs {
 			return;
 		}
 
-		$chosen = Request::ids( 'terms' );
+		// Read-only view state: the checked boxes of the picker form. Nothing changes until the confirm form is posted with its nonce.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$chosen = isset( $_GET['terms'] ) && is_array( $_GET['terms'] ) ? array_values( array_filter( array_map( 'absint', wp_unslash( $_GET['terms'] ) ) ) ) : array();
 		if ( $chosen ) {
 			$this->render_move_preview( $from, $to, $chosen );
 			return;
