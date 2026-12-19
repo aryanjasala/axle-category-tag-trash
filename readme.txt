@@ -4,7 +4,7 @@ Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.2.0
+Stable tag: 3.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 6. Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address.
 
 == Changelog ==
+
+= 3.3.0 =
+* New: clean up unused tags, merge duplicates, move terms
 
 = 3.2.0 =
 * New: before a term is deleted, show what still points at it
