@@ -81,6 +81,11 @@ final class SiteHealth implements Service {
 			'test'  => array( $this, 'run_redirects' ),
 		);
 
+		$tests['direct']['axle_category_tag_trash_redirect_limit'] = array(
+			'label' => __( 'Axle Category & Tag Trash redirect list', 'axle-category-tag-trash' ),
+			'test'  => array( $this, 'run_redirect_limit' ),
+		);
+
 		$tests['direct']['axle_category_tag_trash_old_visits'] = array(
 			'label' => __( 'Axle Category & Tag Trash old addresses', 'axle-category-tag-trash' ),
 			'test'  => array( $this, 'run_old_visits' ),
@@ -215,6 +220,42 @@ final class SiteHealth implements Service {
 				number_format_i18n( $broken )
 			)
 		) . '</p><p>' . esc_html__( 'Restore the term from the trash and the redirect works again, or remove the redirect on the Redirects tab.', 'axle-category-tag-trash' ) . '</p>';
+		$result['actions'] = '<p><a href="' . esc_url( admin_url( 'tools.php?page=axle-category-tag-trash&view=redirects' ) ) . '">' . esc_html__( 'Open the Redirects tab', 'axle-category-tag-trash' ) . '</a></p>';
+
+		return $result;
+	}
+
+	/**
+	 * Site Health test for a redirect list that is full, so new redirects push the oldest out.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function run_redirect_limit(): array {
+		$result = array(
+			'label'       => __( 'The list of old term addresses has room', 'axle-category-tag-trash' ),
+			'status'      => 'good',
+			'badge'       => array(
+				'label' => __( 'Terms', 'axle-category-tag-trash' ),
+				'color' => 'blue',
+			),
+			'description' => '<p>' . esc_html__( 'Redirects from old category, tag and term addresses are all kept.', 'axle-category-tag-trash' ) . '</p>',
+			'actions'     => '',
+			'test'        => 'axle_category_tag_trash_redirect_limit',
+		);
+
+		if ( ! Redirects::at_limit() ) {
+			return $result;
+		}
+
+		$result['status']      = 'recommended';
+		$result['label']       = __( 'The list of old term addresses is full', 'axle-category-tag-trash' );
+		$result['description'] = '<p>' . esc_html(
+			sprintf(
+				/* translators: %s: number of redirects kept. */
+				__( 'The plugin keeps %s redirects. Each new one removes the oldest, and the old address of a removed one shows a 404.', 'axle-category-tag-trash' ),
+				number_format_i18n( Redirects::limit() )
+			)
+		) . '</p><p>' . esc_html__( 'Remove redirects nobody uses on the Redirects tab, or raise the limit with the axle_category_tag_trash_redirect_limit filter.', 'axle-category-tag-trash' ) . '</p>';
 		$result['actions'] = '<p><a href="' . esc_url( admin_url( 'tools.php?page=axle-category-tag-trash&view=redirects' ) ) . '">' . esc_html__( 'Open the Redirects tab', 'axle-category-tag-trash' ) . '</a></p>';
 
 		return $result;
