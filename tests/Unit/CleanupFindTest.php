@@ -38,6 +38,16 @@ final class CleanupFindTest extends TestCase {
 				return $query;
 			}
 
+			public $posts = 'wp_posts';
+
+			public function esc_like( $text ) {
+				return $text;
+			}
+
+			public function get_results( $query ) {
+				return array();
+			}
+
 			public function get_col( $query ) {
 				// The candidate query returns 1,200 unused terms; the menu query none.
 				return false !== strpos( $query, 'term_taxonomy tt' ) ? array_map( 'strval', range( 1, 1200 ) ) : array();
