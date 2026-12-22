@@ -136,6 +136,72 @@ final class Usage {
 	}
 
 	/**
+	 * IDs of the terms of one taxonomy that blocks on the site filter by or link to.
+	 *
+	 * One pass over the same bounded set of templates, patterns, navigation menus and
+	 * content that find() reads, for callers that have many candidate terms, such as the clean-up.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return array<int, true> Keyed by term ID.
+	 */
+	public function referenced_ids( string $taxonomy ): array {
+		/** This filter is documented in src/Usage.php */
+		$site = $this->candidates( true, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_templates_checked', 500 ) ), array() );
+		/** This filter is documented in src/Usage.php */
+		$content = $this->candidates( false, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_posts_checked', 2000 ) ), array() );
+
+		$ids = array();
+		foreach ( array_merge( $site, $content ) as $row ) {
+			self::collect( parse_blocks( (string) $row->post_content ), $taxonomy, $ids );
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Collects the term IDs of one taxonomy that blocks show posts from or link to.
+	 *
+	 * @param array[]          $blocks   Parsed blocks.
+	 * @param string           $taxonomy Taxonomy name.
+	 * @param array<int, true> $ids      Term IDs as keys, filled in place.
+	 */
+	public static function collect( array $blocks, string $taxonomy, array &$ids ): void {
+		foreach ( $blocks as $block ) {
+			$name  = (string) ( $block['blockName'] ?? '' );
+			$attrs = is_array( $block['attrs'] ?? null ) ? $block['attrs'] : array();
+
+			if ( 'core/query' === $name ) {
+				$query   = is_array( $attrs['query'] ?? null ) ? $attrs['query'] : array();
+				$tax     = is_array( $query['taxQuery'] ?? null ) ? $query['taxQuery'] : array();
+				$include = $tax && ! array_diff( array_keys( $tax ), array( 'include', 'exclude' ) ) ? (array) ( $tax['include'] ?? array() ) : $tax;
+				$used    = (array) ( $include[ $taxonomy ] ?? array() );
+				if ( 'category' === $taxonomy ) {
+					$used = array_merge( $used, (array) ( $query['categoryIds'] ?? array() ) );
+				} elseif ( 'post_tag' === $taxonomy ) {
+					$used = array_merge( $used, (array) ( $query['tagIds'] ?? array() ) );
+				}
+				foreach ( $used as $id ) {
+					$ids[ (int) $id ] = true;
+				}
+			} elseif ( 'core/latest-posts' === $name && 'category' === $taxonomy ) {
+				foreach ( (array) ( $attrs['categories'] ?? array() ) as $category ) {
+					$ids[ (int) ( is_array( $category ) ? ( $category['id'] ?? 0 ) : $category ) ] = true;
+				}
+			} elseif ( in_array( $name, array( 'core/navigation-link', 'core/navigation-submenu' ), true ) && 'taxonomy' === ( $attrs['kind'] ?? '' ) ) {
+				$types = 'post_tag' === $taxonomy ? array( 'tag', 'post_tag' ) : array( $taxonomy );
+				if ( in_array( (string) ( $attrs['type'] ?? '' ), $types, true ) ) {
+					$ids[ (int) ( $attrs['id'] ?? 0 ) ] = true;
+				}
+			}
+
+			if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
+				self::collect( $block['innerBlocks'], $taxonomy, $ids );
+			}
+		}
+		unset( $ids[0] );
+	}
+
+	/**
 	 * Path of a term's archive address, as links on the site would hold it.
 	 *
 	 * @param \WP_Term $term The term.
