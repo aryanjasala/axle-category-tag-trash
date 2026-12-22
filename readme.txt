@@ -62,7 +62,7 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 * `wp axle-category-tag-trash delete <id>...` or `wp axle-category-tag-trash delete --all`
 * `wp axle-category-tag-trash old-addresses --min=10` lists deleted terms whose old address gets visits
 * `wp axle-category-tag-trash redirect-old <id> --term=<term-id>` (or `--address=/blog/`)
-* `wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1` (add `--dry-run` to preview)
+* `wp axle-category-tag-trash cleanup --taxonomy=post_tag --max-posts=1` (add `--dry-run` to preview; it asks before deleting unless you pass `--yes`)
 * `wp axle-category-tag-trash duplicates --taxonomy=post_tag` lists groups, add `--merge` to merge them
 * `wp axle-category-tag-trash move <term>... --from=post_tag --to=category` and `wp axle-category-tag-trash move-undo <id>`
 * `wp axle-category-tag-trash redirects list` and `wp axle-category-tag-trash redirects remove <old-path>...`
