@@ -90,6 +90,19 @@ test.describe( 'Clean up, Duplicates and Move', () => {
 		wp( 'option', 'delete', 'axle_category_tag_trash_duplicate_guard' );
 	} );
 
+	test( 'same-named categories under different parents are not offered as duplicates', async ( { page } ) => {
+		const books = term( 'category', 'ScopeBooks' );
+		const movies = term( 'category', 'ScopeMovies' );
+		term( 'category', 'ScopeReviews', books );
+		term( 'category', 'ScopeReviews', movies );
+		term( 'category', 'ScopeSame', books );
+		term( 'category', 'Scope Same', books );
+
+		await page.goto( `${ PAGE }&view=duplicates&taxonomy=category` );
+		await expect( page.locator( 'fieldset.actt-dupe-group', { hasText: 'ScopeSame' } ) ).toHaveCount( 1 );
+		await expect( page.locator( 'fieldset.actt-dupe-group', { hasText: 'ScopeReviews' } ) ).toHaveCount( 0 );
+	} );
+
 	test( 'tags move to categories with their posts, the old address redirects, and Undo reverses it', async ( { page } ) => {
 		wp( 'rewrite', 'structure', '/%postname%/' );
 		const id = term( 'post_tag', 'Moved section' );
