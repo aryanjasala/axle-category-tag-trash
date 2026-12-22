@@ -40,6 +40,7 @@ final class DuplicatesTest extends TestCase {
 				return strtr( (string) $text, array( 'é' => 'e', 'è' => 'e', 'ü' => 'u', 'ñ' => 'n' ) );
 			}
 		);
+		Functions\when( 'wp_unslash' )->returnArg();
 		Functions\when( 'get_transient' )->justReturn( false );
 		Functions\when( 'set_transient' )->justReturn( true );
 		Functions\when( 'get_taxonomy' )->alias(
@@ -185,5 +186,60 @@ final class DuplicatesTest extends TestCase {
 		$this->assertCount( 1, $groups );
 		$this->assertCount( 2, $groups[0] );
 		$this->assertSame( 1, $this->duplicates()->count_groups( 'post_tag' ) );
+	}
+
+	public function test_a_lookup_of_a_new_name_is_marked_when_the_guard_is_on(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+
+		$defaults = $this->duplicates()->mark_exists_query( array( 'number' => 1 ), 'word press', 'post_tag' );
+
+		$this->assertSame( 'word press', $defaults['axle_category_tag_trash_near'] );
+	}
+
+	public function test_a_lookup_is_left_alone_when_the_guard_is_off_or_there_is_no_taxonomy(): void {
+		$defaults = array( 'number' => 1 );
+
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 'word press', 'post_tag' ) );
+
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 'word press', '' ) );
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 12, 'post_tag' ) );
+	}
+
+	public function test_a_marked_lookup_is_answered_with_the_existing_term_so_the_tag_list_survives(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$query                                     = (object) array(
+			'query_vars' => array(
+				'taxonomy'                    => array( 'post_tag' ),
+				'fields'                      => 'all',
+				'axle_category_tag_trash_near' => 'word press',
+			),
+		);
+
+		$answer = $this->duplicates()->answer_exists_query( null, $query );
+
+		$this->assertIsArray( $answer );
+		$this->assertCount( 1, $answer );
+		$this->assertSame( 10, $answer[0]->term_id );
+	}
+
+	public function test_an_unmarked_or_already_answered_lookup_is_not_touched(): void {
+		$plain = (object) array( 'query_vars' => array( 'taxonomy' => 'post_tag', 'fields' => 'all' ) );
+
+		$this->assertNull( $this->duplicates()->answer_exists_query( null, $plain ) );
+		$this->assertSame( array( 'x' ), $this->duplicates()->answer_exists_query( array( 'x' ), $plain ) );
+	}
+
+	public function test_a_marked_lookup_of_a_new_name_runs_normally(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$query                                     = (object) array(
+			'query_vars' => array(
+				'taxonomy'                    => 'post_tag',
+				'fields'                      => 'all',
+				'axle_category_tag_trash_near' => 'Plugins',
+			),
+		);
+
+		$this->assertNull( $this->duplicates()->answer_exists_query( null, $query ) );
 	}
 }
