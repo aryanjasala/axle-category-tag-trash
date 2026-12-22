@@ -914,7 +914,8 @@ final class Redirects implements Service {
 		$seconds = max( 30, (int) apply_filters( 'axle_category_tag_trash_undo_seconds', 5 * MINUTE_IN_SECONDS ) );
 		$earlier = get_transient( self::UNDO_PREFIX . $user_id );
 		if ( is_array( $earlier ) ) {
-			$removed = array_merge( $earlier, $removed );
+			// "+" keeps the paths as keys; array_merge() would renumber a path that is all digits.
+			$removed = $earlier + $removed;
 		}
 		set_transient( self::UNDO_PREFIX . $user_id, $removed, $seconds );
 	}
