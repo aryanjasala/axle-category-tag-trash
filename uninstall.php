@@ -31,7 +31,7 @@ function axle_category_tag_trash_uninstall_site(): void {
 	do {
 		$axle_category_tag_trash_items = get_posts(
 			array(
-				'post_type'   => 'axle_ctt_item',
+				'post_type'   => array( 'axle_ctt_item', 'axle_ctt_check' ),
 				'post_status' => 'any',
 				'numberposts' => 100,
 				'fields'      => 'ids',
