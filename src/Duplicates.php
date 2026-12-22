@@ -65,10 +65,14 @@ final class Duplicates implements Service {
 	public static function key( string $name ): string {
 		$text = remove_accents( html_entity_decode( $name, ENT_QUOTES, 'UTF-8' ) );
 		$text = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text, 'UTF-8' ) : strtolower( $text );
-		$key  = (string) preg_replace( '/[^a-z0-9]+/', '', $text );
+		// Keep letters, digits and combining marks of any script, plus "+" and "#" so "C++" and "C#" stay apart.
+		$key = preg_replace( '/[^\p{L}\p{M}\p{N}+#]+/u', '', $text );
+		$key = is_string( $key ) ? $key : '';
 
-		// One plural "s": "tutorials" and "tutorial". Not "class", "bonus" or "analysis".
-		if ( strlen( $key ) > 3 && 's' === substr( $key, -1 ) && ! in_array( substr( $key, -2 ), array( 'ss', 'us', 'is' ), true ) ) {
+		// One plural "s" on a longer word: "tutorials" and "tutorial". Not "class", "bonus", "analysis", "news" or "lens".
+		$min    = self::plural_min_length();
+		$length = function_exists( 'mb_strlen' ) ? mb_strlen( $key, 'UTF-8' ) : strlen( $key );
+		if ( $length > $min && 's' === substr( $key, -1 ) && ! in_array( substr( $key, -2 ), array( 'ss', 'us', 'is' ), true ) ) {
 			$key = substr( $key, 0, -1 );
 		}
 
@@ -81,6 +85,22 @@ final class Duplicates implements Service {
 		 * @param string $name The term name.
 		 */
 		return (string) apply_filters( 'axle_category_tag_trash_duplicate_key', $key, $name );
+	}
+
+	/**
+	 * Length a name must pass before one trailing "s" is ignored.
+	 *
+	 * @return int
+	 */
+	public static function plural_min_length(): int {
+		/**
+		 * Filters how long a name must be before a trailing "s" counts as a plural.
+		 *
+		 * Shorter names keep their "s", so "News" and "New" are not one group. Default 4.
+		 *
+		 * @param int $length Number of characters the name must be longer than.
+		 */
+		return max( 1, (int) apply_filters( 'axle_category_tag_trash_duplicate_plural_min', 4 ) );
 	}
 
 	/**
