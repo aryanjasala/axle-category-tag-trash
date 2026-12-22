@@ -19,6 +19,11 @@ defined( 'ABSPATH' ) || exit;
 final class Cleanup {
 
 	/**
+	 * Terms loaded into the cache with one query.
+	 */
+	private const PRIME_CHUNK = 500;
+
+	/**
 	 * Trash.
 	 *
 	 * @var Trash
@@ -159,9 +164,15 @@ final class Cleanup {
 		$found = array();
 		$total = 0;
 
-		foreach ( $ids as $term_id ) {
+		foreach ( $ids as $position => $term_id ) {
 			$term_id = (int) $term_id;
-			$term    = get_term( $term_id, $taxonomy );
+
+			// One query per 500 terms instead of one per term: get_term() and the capability check read the cache.
+			if ( 0 === $position % self::PRIME_CHUNK ) {
+				_prime_term_caches( array_map( 'intval', array_slice( $ids, $position, self::PRIME_CHUNK ) ), false );
+			}
+
+			$term = get_term( $term_id, $taxonomy );
 
 			if ( isset( $kept[ $term_id ] ) || ! $term instanceof \WP_Term || Merger::is_default_term( $term ) || ( get_current_user_id() > 0 && ! current_user_can( 'delete_term', $term_id ) ) ) {
 				continue;
