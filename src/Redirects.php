@@ -912,6 +912,10 @@ final class Redirects implements Service {
 	public function stash( int $user_id, array $removed ): void {
 		/** This filter is documented in src/Snapshotter.php */
 		$seconds = max( 30, (int) apply_filters( 'axle_category_tag_trash_undo_seconds', 5 * MINUTE_IN_SECONDS ) );
+		$earlier = get_transient( self::UNDO_PREFIX . $user_id );
+		if ( is_array( $earlier ) ) {
+			$removed = array_merge( $earlier, $removed );
+		}
 		set_transient( self::UNDO_PREFIX . $user_id, $removed, $seconds );
 	}
 

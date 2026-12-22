@@ -435,6 +435,31 @@ final class RedirectsTest extends TestCase {
 		$this->assertSame( 0, $redirects->undo( 5 ), 'the undo is used up' );
 	}
 
+	public function test_two_removals_in_a_row_both_come_back_with_undo(): void {
+		$this->options[ Redirects::OPTION ] = array(
+			'topics/a' => array(
+				'taxonomy' => 'category',
+				'term'     => 1,
+				'kind'     => Redirects::KIND_RENAME,
+				'created'  => 100,
+			),
+			'topics/b' => array(
+				'taxonomy' => 'category',
+				'term'     => 1,
+				'kind'     => Redirects::KIND_RENAME,
+				'created'  => 101,
+			),
+		);
+
+		$redirects = $this->redirects();
+		$redirects->stash( 5, $redirects->remove( array( 'topics/a' ) ) );
+		$redirects->stash( 5, $redirects->remove( array( 'topics/b' ) ) );
+
+		$this->assertSame( 2, $redirects->undo( 5 ) );
+		$this->assertArrayHasKey( 'topics/a', Redirects::all() );
+		$this->assertArrayHasKey( 'topics/b', Redirects::all() );
+	}
+
 	public function test_undo_only_brings_back_taxonomies_the_user_may_change(): void {
 		$this->options[ Redirects::OPTION ] = array(
 			'topics/brand-old' => array(
