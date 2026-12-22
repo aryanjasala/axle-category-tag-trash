@@ -23,6 +23,7 @@ function axle_category_tag_trash_uninstall_site(): void {
 	delete_option( 'axle_category_tag_trash_settings' );
 	delete_option( 'axle_category_tag_trash_redirects' );
 	delete_option( 'axle_category_tag_trash_moves' );
+	delete_option( 'axle_category_tag_trash_followed' );
 	delete_option( 'axle_category_tag_trash_duplicate_guard' );
 	delete_option( 'axle_category_tag_trash_redirect_hits' );
 	delete_metadata( 'term', 0, 'axle_category_tag_trash_redirect_to', '', true );
@@ -31,7 +32,7 @@ function axle_category_tag_trash_uninstall_site(): void {
 	do {
 		$axle_category_tag_trash_items = get_posts(
 			array(
-				'post_type'   => 'axle_ctt_item',
+				'post_type'   => array( 'axle_ctt_item', 'axle_ctt_check' ),
 				'post_status' => 'any',
 				'numberposts' => 100,
 				'fields'      => 'ids',

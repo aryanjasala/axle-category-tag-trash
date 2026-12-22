@@ -105,4 +105,38 @@ final class UsageTest extends TestCase {
 			$this->assertNotSame( '', $effects[ $kind ] ?? '', $kind );
 		}
 	}
+
+	/**
+	 * Calls the private place text of a post row.
+	 *
+	 * @param object $row Row with ID, post_type and post_title.
+	 * @return string
+	 */
+	private function place_of( $row ): string {
+		$method = new \ReflectionMethod( Usage::class, 'post_place' );
+		$method->setAccessible( true );
+
+		return (string) $method->invoke( null, $row );
+	}
+
+	public function test_the_title_of_a_post_the_user_can_read_is_shown(): void {
+		Functions\when( 'get_post_type_object' )->justReturn( (object) array( 'labels' => (object) array( 'singular_name' => 'Page' ) ) );
+		Functions\when( 'current_user_can' )->justReturn( true );
+
+		$this->assertSame( 'Page "Spring sale"', $this->place_of( (object) array( 'ID' => 4, 'post_type' => 'page', 'post_title' => 'Spring sale' ) ) );
+	}
+
+	public function test_the_title_of_a_post_the_user_cannot_read_is_never_printed(): void {
+		Functions\when( 'get_post_type_object' )->justReturn( (object) array( 'labels' => (object) array( 'singular_name' => 'Page' ) ) );
+		Functions\when( 'current_user_can' )->alias(
+			static function ( $cap, $id = 0 ) {
+				return 'read_post' !== $cap || 4 !== $id;
+			}
+		);
+
+		$place = $this->place_of( (object) array( 'ID' => 4, 'post_type' => 'page', 'post_title' => 'Secret launch plan' ) );
+
+		$this->assertSame( 'Page you cannot open', $place );
+		$this->assertStringNotContainsString( 'Secret', $place );
+	}
 }
