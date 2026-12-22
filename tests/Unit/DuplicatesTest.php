@@ -186,4 +186,46 @@ final class DuplicatesTest extends TestCase {
 		$this->assertCount( 2, $groups[0] );
 		$this->assertSame( 1, $this->duplicates()->count_groups( 'post_tag' ) );
 	}
+
+	public function test_same_name_under_different_parents_is_not_a_group(): void {
+		Functions\when( 'get_terms' )->alias(
+			static function ( $args ) {
+				if ( 'id=>parent' === $args['fields'] ) {
+					return array( 20 => 1, 21 => 2, 22 => 1 );
+				}
+
+				return array(
+					20 => 'Reviews',
+					21 => 'Reviews',
+					22 => 'Review',
+				);
+			}
+		);
+
+		$groups = $this->duplicates()->groups( 'category' );
+
+		$this->assertCount( 1, $groups );
+		$this->assertSame( array( 20, 22 ), array_map( static fn( $member ) => $member['id'], $groups[0] ) );
+	}
+
+	public function test_the_scope_can_be_changed_by_a_filter(): void {
+		Filters\expectApplied( 'axle_category_tag_trash_duplicate_scope' )->once()->andReturn( 'fr' );
+
+		$this->assertSame( 'fr', Duplicates::scope( 5, 'post_tag', 0 ) );
+	}
+
+	public function test_a_flat_taxonomy_has_no_scope(): void {
+		$this->assertSame( '', Duplicates::scope( 5, 'post_tag', 0 ) );
+		$this->assertSame( 'p7', Duplicates::scope( 5, 'category', 7 ) );
+	}
+
+	public function test_the_guard_still_finds_a_near_duplicate_under_any_parent(): void {
+		Functions\when( 'get_terms' )->alias(
+			static function ( $args ) {
+				return 'id=>parent' === $args['fields'] ? array( 20 => 4 ) : array( 20 => 'Reviews' );
+			}
+		);
+
+		$this->assertSame( 20, $this->duplicates()->find_near( 'Re views', 'category' )->term_id );
+	}
 }
