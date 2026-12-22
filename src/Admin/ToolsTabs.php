@@ -8,10 +8,13 @@
 namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
+use AryanX\Axle\CategoryTagTrash\Checkpoints;
 use AryanX\Axle\CategoryTagTrash\Cleanup;
 use AryanX\Axle\CategoryTagTrash\Duplicates;
 use AryanX\Axle\CategoryTagTrash\Mover;
+use AryanX\Axle\CategoryTagTrash\References;
 use AryanX\Axle\CategoryTagTrash\Request;
+use AryanX\Axle\CategoryTagTrash\Usage;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -24,12 +27,12 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ToolsTabs {
 
-	public const VIEWS = array( 'cleanup', 'duplicates', 'move' );
+	public const VIEWS = array( 'cleanup', 'duplicates', 'move', 'checkpoints' );
 
 	/**
 	 * Tasks that are forms, with a nonce for the task alone.
 	 */
-	public const FORM_TASKS = array( 'cleanup', 'dup_merge', 'dup_guard', 'move' );
+	public const FORM_TASKS = array( 'cleanup', 'dup_merge', 'dup_guard', 'move', 'checkpoint_save', 'checkpoint_restore', 'checkpoint_delete' );
 
 	/**
 	 * Tasks that are links, with a nonce for the task and the move ID.
@@ -58,22 +61,31 @@ final class ToolsTabs {
 	private Mover $mover;
 
 	/**
+	 * The Checkpoints tab.
+	 *
+	 * @var CheckpointsTab
+	 */
+	private CheckpointsTab $checkpoints_tab;
+
+	/**
 	 * Sets up the tabs.
 	 *
-	 * @param Cleanup    $cleanup    Clean-up logic.
-	 * @param Duplicates $duplicates Duplicate logic.
-	 * @param Mover      $mover      Move logic.
+	 * @param Cleanup     $cleanup    Clean-up logic.
+	 * @param Duplicates  $duplicates Duplicate logic.
+	 * @param Mover       $mover       Move logic.
+	 * @param Checkpoints $checkpoints Checkpoint logic.
 	 */
-	public function __construct( Cleanup $cleanup, Duplicates $duplicates, Mover $mover ) {
-		$this->cleanup    = $cleanup;
-		$this->duplicates = $duplicates;
-		$this->mover      = $mover;
+	public function __construct( Cleanup $cleanup, Duplicates $duplicates, Mover $mover, Checkpoints $checkpoints ) {
+		$this->checkpoints_tab = new CheckpointsTab( $checkpoints );
+		$this->cleanup         = $cleanup;
+		$this->duplicates      = $duplicates;
+		$this->mover           = $mover;
 	}
 
 	/**
 	 * URL of a tab.
 	 *
-	 * @param string                    $view cleanup, duplicates or move.
+	 * @param string                    $view cleanup, duplicates, move or checkpoints.
 	 * @param array<string, string|int> $args Extra query arguments.
 	 * @return string
 	 */
@@ -93,6 +105,8 @@ final class ToolsTabs {
 			$this->render_cleanup();
 		} elseif ( 'duplicates' === $view ) {
 			$this->render_duplicates();
+		} elseif ( 'checkpoints' === $view ) {
+			$this->checkpoints_tab->render();
 		} else {
 			$this->render_move();
 		}
@@ -600,6 +614,7 @@ final class ToolsTabs {
 					</tbody>
 				</table>
 			</div>
+			<?php $this->render_move_uses( $from, $rows ); ?>
 			<p class="description"><?php esc_html_e( 'Child terms that stay behind move up one level. A term whose parent moves with it keeps that parent if the new taxonomy has levels.', 'axle-category-tag-trash' ); ?></p>
 			<?php if ( $ok ) : ?>
 				<?php $this->open_form( 'move' ); ?>
@@ -627,6 +642,65 @@ final class ToolsTabs {
 	}
 
 	/**
+	 * Lists what on the site points at the terms about to move: menu links follow, block references do not.
+	 *
+	 * @param string                           $from Source taxonomy.
+	 * @param array<int, array<string, mixed>> $rows Preview rows.
+	 */
+	private function render_move_uses( string $from, array $rows ): void {
+		$terms = array();
+		foreach ( $rows as $row ) {
+			$term = '' === $row['problem'] ? get_term( (int) $row['term_id'], $from ) : null;
+			if ( $term instanceof \WP_Term ) {
+				$terms[] = $term;
+			}
+		}
+
+		$used = $terms ? ( new Usage() )->find( $terms )['terms'] : array();
+		if ( ! $used ) {
+			return;
+		}
+
+		$follow = array( Usage::MENU );
+		$stop   = array( Usage::QUERY, Usage::QUERY_EXCEPT, Usage::LATEST_POSTS, Usage::NAVIGATION );
+		if ( References::enabled() ) {
+			// Query Loops and navigation links are rewritten; a Latest Posts block cannot follow a category out of its taxonomy.
+			$follow = array( Usage::MENU, Usage::QUERY, Usage::QUERY_EXCEPT, Usage::NAVIGATION );
+			$stop   = array( Usage::LATEST_POSTS );
+		}
+		?>
+		<h3><?php esc_html_e( 'What points at these terms', 'axle-category-tag-trash' ); ?></h3>
+		<p class="description">
+			<?php
+			echo esc_html(
+				References::enabled()
+					? __( 'Menu links, Query Loops and navigation links follow the term to its new taxonomy, and Undo puts them back. A Latest Posts block still names the old category: pick the new one in the editor.', 'axle-category-tag-trash' )
+					: __( 'Menu links follow the term to its new taxonomy. Query Loops, Latest Posts blocks and navigation links name the old taxonomy: after the move they stop matching until you pick the term again in the editor.', 'axle-category-tag-trash' )
+			);
+			?>
+			</p>
+		<ul>
+			<?php foreach ( $terms as $term ) : ?>
+				<?php foreach ( $used[ (int) $term->term_id ] ?? array() as $item ) : ?>
+					<?php
+					if ( ! in_array( $item['kind'], array_merge( $follow, $stop ), true ) ) {
+						continue;
+					}
+					$text = in_array( $item['kind'], $follow, true ) ? __( 'follows the term', 'axle-category-tag-trash' ) : __( 'stops matching', 'axle-category-tag-trash' );
+					?>
+					<li>
+						<?php
+						/* translators: 1: term name, 2: where it is used, 3: what happens to that place. */
+						echo esc_html( sprintf( __( '%1$s: %2$s, %3$s', 'axle-category-tag-trash' ), $term->name, $item['place'], $text ) );
+						?>
+					</li>
+				<?php endforeach; ?>
+			<?php endforeach; ?>
+		</ul>
+		<?php
+	}
+
+	/**
 	 * Runs a task and redirects. Called after the nonce and the plugin capability were checked.
 	 *
 	 * @param string $task  One of FORM_TASKS or LINK_TASKS.
@@ -636,6 +710,11 @@ final class ToolsTabs {
 		// Form fields are read after TrashPage::handle_action() verified the nonce for this task.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		$taxonomy = isset( $_POST['taxonomy'] ) ? sanitize_key( wp_unslash( $_POST['taxonomy'] ) ) : '';
+
+		if ( in_array( $task, CheckpointsTab::TASKS, true ) ) {
+			$this->checkpoints_tab->handle( $task );
+			return;
+		}
 
 		switch ( $task ) {
 			case 'cleanup':

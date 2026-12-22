@@ -93,6 +93,13 @@ final class Plugin {
 	private Mover $mover;
 
 	/**
+	 * Checkpoints of a taxonomy.
+	 *
+	 * @var Checkpoints
+	 */
+	private Checkpoints $checkpoints;
+
+	/**
 	 * Starts the plugin. Runs on `plugins_loaded`.
 	 */
 	public static function boot(): void {
@@ -125,6 +132,7 @@ final class Plugin {
 		$this->duplicates    = new Duplicates( $this->merger );
 		$this->cleanup       = new Cleanup( $this->trash );
 		$this->mover         = new Mover( $this->redirects );
+		$this->checkpoints   = new Checkpoints( $this->trash );
 	}
 
 	/**
@@ -209,16 +217,18 @@ final class Plugin {
 			new Snapshotter( $this->trash ),
 			$this->purger,
 			$this->merger,
+			$this->checkpoints,
 			$this->redirects,
 			new HitCounter(),
 			$this->old_addresses,
 			$this->duplicates,
-			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover ) ),
+			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ) ),
 			new TermScreen( $this->trash, $this->restorer ),
 			new DeleteCheck( $this->trash, new Usage() ),
 			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
 			new Polylang(),
+			new References( new Usage() ),
 		);
 
 		foreach ( $services as $service ) {
@@ -226,7 +236,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, $this->cleanup, $this->duplicates, $this->mover ) );
+			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ) );
 		}
 	}
 }

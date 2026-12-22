@@ -1221,6 +1221,19 @@
     {
       "name": "Tools > Axle Category & Tag Trash, Move tab",
       "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=move&from=post_tag&to=category"
+    },
+    {
+      "name": "Tools > Axle Category & Tag Trash, Checkpoints tab with a checkpoint",
+      "setup": [
+        [
+          "axle-category-tag-trash",
+          "checkpoint",
+          "create",
+          "--taxonomy=category",
+          "--label=Before the import"
+        ]
+      ],
+      "url": "/wp-admin/tools.php?page=axle-category-tag-trash&view=checkpoints&taxonomy=category"
     }
   ],
   "skip": {}

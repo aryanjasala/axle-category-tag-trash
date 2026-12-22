@@ -30,11 +30,28 @@ final class Duplicates implements Service {
 	private const INDEX_PREFIX = 'axle_category_tag_trash_dupe_index_';
 
 	/**
+	 * Between a key and the scope that keeps its terms apart in the index.
+	 */
+	private const SCOPE_SEPARATOR = "\x1f";
+
+	/**
+	 * Query var that marks a term_exists() lookup the guard may answer.
+	 */
+	private const EXISTS_VAR = 'axle_category_tag_trash_near';
+
+	/**
 	 * Merging terms.
 	 *
 	 * @var Merger
 	 */
 	private Merger $merger;
+
+	/**
+	 * Whether find_near() is running, so its own term_exists() call is not answered again.
+	 *
+	 * @var bool
+	 */
+	private bool $busy = false;
 
 	/**
 	 * Sets up the finder.
@@ -51,6 +68,8 @@ final class Duplicates implements Service {
 	public function register(): void {
 		add_filter( 'pre_insert_term', array( $this, 'guard_term' ), 20, 2 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'guard_rest' ), 10, 3 );
+		add_filter( 'term_exists_default_query_args', array( $this, 'mark_exists_query' ), 10, 3 );
+		add_filter( 'terms_pre_query', array( $this, 'answer_exists_query' ), 10, 2 );
 		add_action( 'created_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'edited_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'delete_term', array( $this, 'forget_index' ), 10, 3 );
@@ -65,10 +84,14 @@ final class Duplicates implements Service {
 	public static function key( string $name ): string {
 		$text = remove_accents( html_entity_decode( $name, ENT_QUOTES, 'UTF-8' ) );
 		$text = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text, 'UTF-8' ) : strtolower( $text );
-		$key  = (string) preg_replace( '/[^a-z0-9]+/', '', $text );
+		// Keep letters, digits and combining marks of any script, plus "+" and "#" so "C++" and "C#" stay apart.
+		$key = preg_replace( '/[^\p{L}\p{M}\p{N}+#]+/u', '', $text );
+		$key = is_string( $key ) ? $key : '';
 
-		// One plural "s": "tutorials" and "tutorial". Not "class", "bonus" or "analysis".
-		if ( strlen( $key ) > 3 && 's' === substr( $key, -1 ) && ! in_array( substr( $key, -2 ), array( 'ss', 'us', 'is' ), true ) ) {
+		// One plural "s" on a longer word: "tutorials" and "tutorial". Not "class", "bonus", "analysis", "news" or "lens".
+		$min    = self::plural_min_length();
+		$length = function_exists( 'mb_strlen' ) ? mb_strlen( $key, 'UTF-8' ) : strlen( $key );
+		if ( $length > $min && 's' === substr( $key, -1 ) && ! in_array( substr( $key, -2 ), array( 'ss', 'us', 'is' ), true ) ) {
 			$key = substr( $key, 0, -1 );
 		}
 
@@ -81,6 +104,83 @@ final class Duplicates implements Service {
 		 * @param string $name The term name.
 		 */
 		return (string) apply_filters( 'axle_category_tag_trash_duplicate_key', $key, $name );
+	}
+
+	/**
+	 * The language of a term, from Polylang, or an empty string.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @return string
+	 */
+	private static function language( int $term_id, string $taxonomy ): string {
+		if ( ! self::translated( $taxonomy ) || ! function_exists( 'pll_get_term_language' ) ) {
+			return '';
+		}
+
+		$language = pll_get_term_language( $term_id, 'slug' );
+
+		return is_string( $language ) ? $language : '';
+	}
+
+	/**
+	 * Whether Polylang translates a taxonomy, so its terms in other languages are not duplicates.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	public static function translated( string $taxonomy ): bool {
+		return function_exists( 'pll_is_translated_taxonomy' ) && pll_is_translated_taxonomy( $taxonomy );
+	}
+
+	/**
+	 * What keeps two terms with the same name apart: their parent and their language.
+	 *
+	 * Same name under two parents, or in two languages, is two terms on purpose.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $parent_id Parent term ID, 0 for a flat taxonomy.
+	 * @return string Empty when nothing keeps them apart.
+	 */
+	public static function scope( int $term_id, string $taxonomy, int $parent_id ): string {
+		$scope = array();
+		if ( $parent_id > 0 ) {
+			$scope[] = 'p' . $parent_id;
+		}
+
+		$language = self::language( $term_id, $taxonomy );
+		if ( '' !== $language ) {
+			$scope[] = 'l' . $language;
+		}
+
+		/**
+		 * Filters what keeps same-named terms apart when looking for duplicates.
+		 *
+		 * Terms with the same key and the same scope are one group. Default: the parent and, with
+		 * Polylang, the language. Return another string, for example a WPML language code.
+		 *
+		 * @param string $scope    Parent and language, joined.
+		 * @param int    $term_id  Term ID.
+		 * @param string $taxonomy Taxonomy name.
+		 */
+		return (string) apply_filters( 'axle_category_tag_trash_duplicate_scope', implode( '|', $scope ), $term_id, $taxonomy );
+	}
+
+	/**
+	 * Length a name must pass before one trailing "s" is ignored.
+	 *
+	 * @return int
+	 */
+	public static function plural_min_length(): int {
+		/**
+		 * Filters how long a name must be before a trailing "s" counts as a plural.
+		 *
+		 * Shorter names keep their "s", so "News" and "New" are not one group. Default 4.
+		 *
+		 * @param int $length Number of characters the name must be longer than.
+		 */
+		return max( 1, (int) apply_filters( 'axle_category_tag_trash_duplicate_plural_min', 4 ) );
 	}
 
 	/**
@@ -120,11 +220,29 @@ final class Duplicates implements Service {
 			)
 		);
 
+		$parents = array();
+		$object  = get_taxonomy( $taxonomy );
+		if ( $object && ! empty( $object->hierarchical ) ) {
+			$found   = get_terms(
+				array(
+					'taxonomy'   => $taxonomy,
+					'hide_empty' => false,
+					'number'     => self::scan_limit(),
+					'orderby'    => 'term_id',
+					'fields'     => 'id=>parent',
+				)
+			);
+			$parents = is_array( $found ) ? $found : array();
+		}
+
 		foreach ( is_array( $terms ) ? $terms : array() as $term_id => $name ) {
 			$key = self::key( (string) $name );
-			if ( '' !== $key ) {
-				$index[ $key ][] = (int) $term_id;
+			if ( '' === $key ) {
+				continue;
 			}
+
+			$scope = self::scope( (int) $term_id, $taxonomy, (int) ( $parents[ $term_id ] ?? 0 ) );
+			$index[ '' === $scope ? $key : $key . self::SCOPE_SEPARATOR . $scope ][] = (int) $term_id;
 		}
 
 		set_transient( self::INDEX_PREFIX . $taxonomy, $index, HOUR_IN_SECONDS );
@@ -227,6 +345,10 @@ final class Duplicates implements Service {
 			'running' => 0,
 		);
 
+		if ( ! $now ) {
+			$this->merger->share_request_budget();
+		}
+
 		foreach ( array_unique( array_map( 'intval', $sources ) ) as $source_id ) {
 			if ( $source_id === $target ) {
 				continue;
@@ -266,13 +388,13 @@ final class Duplicates implements Service {
 	 */
 	public static function guard_enabled( string $taxonomy ): bool {
 		$object = get_taxonomy( $taxonomy );
-		$on     = '1' === (string) get_option( self::GUARD_OPTION, '0' ) && $object && empty( $object->hierarchical );
+		$on     = '1' === (string) get_option( self::GUARD_OPTION, '0' ) && $object && empty( $object->hierarchical ) && ! self::translated( $taxonomy );
 
 		/**
 		 * Filters whether a new term that nearly repeats an existing one is turned away.
 		 *
 		 * Off until switched on under Tools > Category & Tag Trash > Duplicates. Hierarchical
-		 * taxonomies are left alone by default, because the same name can sit under two parents.
+		 * taxonomies and taxonomies Polylang translates are left alone by default, because the same name can sit under two parents or in two languages.
 		 *
 		 * @param bool   $on       Whether the guard applies.
 		 * @param string $taxonomy Taxonomy name.
@@ -289,11 +411,23 @@ final class Duplicates implements Service {
 	 */
 	public function find_near( string $name, string $taxonomy ): ?\WP_Term {
 		$key = self::key( $name );
-		if ( '' === $key || term_exists( $name, $taxonomy ) ) {
+		if ( '' === $key ) {
 			return null;
 		}
 
-		$ids = $this->index( $taxonomy )[ $key ] ?? array();
+		$this->busy = true;
+		$exact      = term_exists( $name, $taxonomy );
+		$this->busy = false;
+		if ( $exact ) {
+			return null;
+		}
+
+		$ids = array();
+		foreach ( $this->index( $taxonomy ) as $indexed => $members ) {
+			if ( $indexed === $key || 0 === strpos( (string) $indexed, $key . self::SCOPE_SEPARATOR ) ) {
+				$ids = array_merge( $ids, $members );
+			}
+		}
 		foreach ( $ids as $term_id ) {
 			$term = get_term( (int) $term_id, $taxonomy );
 			if ( $term instanceof \WP_Term ) {
@@ -319,7 +453,8 @@ final class Duplicates implements Service {
 	/**
 	 * Turns away a new term that nearly repeats an existing one, on the term screen and in code.
 	 *
-	 * Over REST guard_rest() answers first, so the editor can reuse the existing term.
+	 * Over REST guard_rest() answers first, so the editor can reuse the existing term. Saving a post
+	 * with tags by name never gets here: answer_exists_query() hands back the existing term first.
 	 *
 	 * @param mixed  $term     Term name, or an error from an earlier filter.
 	 * @param string $taxonomy Taxonomy name.
@@ -344,6 +479,55 @@ final class Duplicates implements Service {
 			),
 			(int) $near->term_id
 		);
+	}
+
+	/**
+	 * Marks the term_exists() lookup of a new name, so a near-duplicate can be answered as the existing term.
+	 *
+	 * Core asks term_exists() before it creates a term in wp_set_object_terms(), and stops on the first
+	 * error from wp_insert_term(). Answering there keeps the rest of the tag list intact.
+	 *
+	 * @param mixed $defaults Query arguments of the lookup.
+	 * @param mixed $term     Term ID, slug or name being looked up.
+	 * @param mixed $taxonomy Taxonomy name, or an empty string.
+	 * @return mixed
+	 */
+	public function mark_exists_query( $defaults, $term = '', $taxonomy = '' ) {
+		if ( $this->busy || ! is_array( $defaults ) || ! is_string( $term ) || ! is_string( $taxonomy ) || '' === $taxonomy || '' === trim( $term ) ) {
+			return $defaults;
+		}
+
+		if ( ! self::guard_enabled( $taxonomy ) || ! $this->may_add( $taxonomy ) ) {
+			return $defaults;
+		}
+
+		$defaults[ self::EXISTS_VAR ] = $term;
+
+		return $defaults;
+	}
+
+	/**
+	 * Answers a marked lookup with the existing term a new name nearly repeats.
+	 *
+	 * @param mixed $terms Terms so far, null to run the query.
+	 * @param mixed $query The WP_Term_Query.
+	 * @return mixed
+	 */
+	public function answer_exists_query( $terms, $query ) {
+		if ( null !== $terms || $this->busy || ! is_object( $query ) || empty( $query->query_vars[ self::EXISTS_VAR ] ) ) {
+			return $terms;
+		}
+
+		$vars     = $query->query_vars;
+		$taxonomy = $vars['taxonomy'] ?? '';
+		$taxonomy = is_array( $taxonomy ) ? (string) reset( $taxonomy ) : (string) $taxonomy;
+		if ( '' === $taxonomy || 'all' !== ( $vars['fields'] ?? '' ) || ! is_string( $vars[ self::EXISTS_VAR ] ) ) {
+			return $terms;
+		}
+
+		$near = $this->find_near( wp_unslash( $vars[ self::EXISTS_VAR ] ), $taxonomy );
+
+		return $near ? array( $near ) : $terms;
 	}
 
 	/**
