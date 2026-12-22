@@ -262,6 +262,9 @@ final class Command {
 	 * [--dry-run]
 	 * : List what would go and change nothing.
 	 *
+	 * [--yes]
+	 * : Skip the confirmation.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp axle-category-tag-trash cleanup --dry-run
@@ -283,6 +286,17 @@ final class Command {
 			\WP_CLI::line( sprintf( '%d unused terms, %d in the next run.', $found['total'], count( $found['ids'] ) ) );
 			return;
 		}
+
+		$found = $this->cleanup->find( $taxonomy, $max_posts );
+		if ( is_wp_error( $found ) ) {
+			\WP_CLI::error( $found->get_error_message() );
+		}
+		if ( 0 === (int) $found['total'] ) {
+			\WP_CLI::success( 'No unused terms.' );
+			return;
+		}
+
+		\WP_CLI::confirm( sprintf( 'Move %d unused terms to the trash?', $found['total'] ), $assoc_args );
 
 		$total = 0;
 		$items = array();

@@ -1364,6 +1364,7 @@ final class TrashPage implements Service {
 		$notes   = array();
 		$running = 0;
 
+		$this->merger->share_request_budget();
 		foreach ( $sources as $source_id ) {
 			if ( $source_id === $target ) {
 				continue;

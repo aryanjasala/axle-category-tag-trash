@@ -6,8 +6,8 @@
  * those places, with a redirect for their address, before anything is deleted.
  * When nothing uses them, or the check fails, core's own delete runs unchanged.
  *
- * On the term edit screen the places are already listed, so it only saves a
- * redirect picked under "If this term is deleted" before the Delete link goes.
+ * On the term edit screen it lists the places once the screen is shown, and
+ * saves a redirect picked under "If this term is deleted" before the Delete link goes.
  */
 ( function ( $, settings ) {
 	'use strict';
@@ -307,6 +307,30 @@
 		},
 		true
 	);
+
+	// The edit screen: the "Where it is used" list is loaded after the screen is shown.
+	$( '.actt-usage-field__body' ).each( function () {
+		var $body = $( this );
+		post( settings.fieldAction, { term: $body.data( 'term' ) } )
+			.done( function ( response ) {
+				if ( ! response || ! response.success ) {
+					$body.empty().append( el( 'p', null, settings.i18n.fieldFailed ) );
+					return;
+				}
+				$body.empty();
+				if ( response.data.items.length ) {
+					$body.append( list( response.data.items ), el( 'p', { class: 'description' }, settings.i18n.kept ) );
+				} else {
+					$body.append( el( 'p', null, settings.i18n.nothing ) );
+				}
+				if ( response.data.note ) {
+					$body.append( el( 'p', { class: 'description' }, response.data.note ) );
+				}
+			} )
+			.fail( function () {
+				$body.empty().append( el( 'p', null, settings.i18n.fieldFailed ) );
+			} );
+	} );
 
 	function editScreenFailed( select ) {
 		$( select ).siblings( '.actt-usage__error' ).remove();
