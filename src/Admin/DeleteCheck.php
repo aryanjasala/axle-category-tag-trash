@@ -231,7 +231,7 @@ final class DeleteCheck implements Service {
 		}
 
 		$terms = self::posted_terms( $taxonomy, 'delete_term' );
-		$found = $this->usage->find( $terms );
+		$found = $this->usage->find_all( $terms );
 		$names = wp_list_pluck( $terms, 'name', 'term_id' );
 		$used  = array();
 		foreach ( $found['terms'] as $term_id => $items ) {
