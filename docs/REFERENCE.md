@@ -60,10 +60,12 @@
 | `axle_category_tag_trash_cleanup_term` | filter | `( bool $clean, WP_Term $term )`. Whether one unused term is cleaned up |
 | `axle_category_tag_trash_before_cleanup` | action | `( string $taxonomy, int[] $term_ids )`. A clean-up is about to delete these terms |
 | `axle_category_tag_trash_cleaned` | action | `( string $taxonomy, int[] $items )`. A clean-up finished. Restore the trash items to undo it |
-| `axle_category_tag_trash_duplicate_key` | filter | `( string $key, string $name )`. The key near-duplicate terms share. Default: lower case letters and digits only, accents removed, one plural s dropped |
+| `axle_category_tag_trash_duplicate_key` | filter | `( string $key, string $name )`. The key near-duplicate terms share. Default: lower case letters, digits and marks of any script, plus + and #, accents removed, one plural s dropped on names longer than 4 characters |
+| `axle_category_tag_trash_duplicate_plural_min` | filter | `( int $length )`. A trailing s counts as a plural only on names longer than this. Default 4, so News and New are not one group |
 | `axle_category_tag_trash_duplicate_scan_limit` | filter | `( int $limit )`. Terms of one taxonomy checked for duplicates. Default 50000 |
 | `axle_category_tag_trash_duplicate_groups` | filter | `( array $groups, string $taxonomy )`. The groups the Duplicates tab and WP-CLI show |
-| `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels |
+| `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels that Polylang does not translate |
+| `axle_category_tag_trash_duplicate_scope` | filter | `( string $scope, int $term_id, string $taxonomy )`. What keeps same-named terms apart in the Duplicates tab. Default: the parent term and, with Polylang, the language. Return another string for another translation plugin |
 | `axle_category_tag_trash_duplicates_merged` | action | `( string $taxonomy, int $target, int[] $items )`. A group of duplicates was merged |
 | `axle_category_tag_trash_can_move` | filter | `( bool $allowed, string $from, string $to )`. Whether the user may move terms between these taxonomies, after both taxonomies' capabilities |
 | `axle_category_tag_trash_move_limit` | filter | `( int $limit )`. Terms one move handles. Default 200 |
