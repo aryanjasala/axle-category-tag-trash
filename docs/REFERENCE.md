@@ -66,6 +66,7 @@
 | `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels |
 | `axle_category_tag_trash_duplicates_merged` | action | `( string $taxonomy, int $target, int[] $items )`. A group of duplicates was merged |
 | `axle_category_tag_trash_can_move` | filter | `( bool $allowed, string $from, string $to )`. Whether the user may move terms between these taxonomies, after both taxonomies' capabilities |
+| `axle_category_tag_trash_menu_links_limit` | filter | `( int $limit )`. Menu links of one term that a delete or a merge saves, and a restore puts back. Default 500, at least 1 |
 | `axle_category_tag_trash_move_limit` | filter | `( int $limit )`. Terms one move handles. Default 200 |
 | `axle_category_tag_trash_move_records` | filter | `( int $count )`. Past moves that can still be undone. Default 20 |
 | `axle_category_tag_trash_before_move` | action | `( string $from, string $to, int[] $term_ids )`. Terms are about to move |
