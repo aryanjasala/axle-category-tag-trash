@@ -70,6 +70,15 @@
 | `axle_category_tag_trash_move_records` | filter | `( int $count )`. Past moves that can still be undone. Default 20 |
 | `axle_category_tag_trash_before_move` | action | `( string $from, string $to, int[] $term_ids )`. Terms are about to move |
 | `axle_category_tag_trash_moved` | action | `( string $id, string $from, string $to, int[] $term_ids )`. Terms moved. Carry data kept outside the term here, such as per-term SEO settings |
+| `axle_category_tag_trash_checkpoint_auto` | filter | `( bool $take, string $taxonomy, string $reason )`. Whether a checkpoint is taken before a clean-up, a merge or a move. Default `true` |
+| `axle_category_tag_trash_checkpoint_auto_gap` | filter | `( int $seconds )`. Time between two automatic checkpoints of one taxonomy, so a bulk job takes one. Default 600 |
+| `axle_category_tag_trash_checkpoint_keep` | filter | `( int $count )`. Checkpoints kept per taxonomy, the oldest automatic ones go first. Default 10, at least 1 |
+| `axle_category_tag_trash_checkpoint_term_limit` | filter | `( int $limit )`. Terms of one taxonomy a checkpoint can hold. Default 20000 |
+| `axle_category_tag_trash_checkpoint_link_limit` | filter | `( int $limit )`. Links between posts and terms a checkpoint can hold. Default 500000 |
+| `axle_category_tag_trash_checkpoint_change_limit` | filter | `( int $limit )`. Changes going back makes in one request. WP-CLI has no limit. Default 20000 |
+| `axle_category_tag_trash_checkpoint_taken` | action | `( int $id, string $taxonomy, bool $auto )`. A checkpoint was saved |
+| `axle_category_tag_trash_before_checkpoint_restore` | action | `( int $id, string $taxonomy )`. About to go back to a checkpoint |
+| `axle_category_tag_trash_checkpoint_restored` | action | `( int $id, string $taxonomy, array $stats )`. Went back to a checkpoint. `$stats` holds recreated, updated, gained, lost, notes and the ID of the checkpoint taken first |
 | `axle_category_tag_trash_move_undone` | action | `( string $id, string $from, string $to, int[] $term_ids )`. A move was undone |
 | `axle_category_tag_trash_redirected` | action | `( string $path, string $url, array $entry )`. Just before a request is redirected |
 
@@ -113,6 +122,7 @@ wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--
 wp axle-category-tag-trash duplicates [--taxonomy=<taxonomy>] [--merge] [--format=table|csv|json|count]
 wp axle-category-tag-trash move <term>... --from=<taxonomy> --to=<taxonomy> [--dry-run]
 wp axle-category-tag-trash move-undo <id>
+wp axle-category-tag-trash checkpoint list|create|diff|restore|delete [<id>] [--taxonomy=<taxonomy>] [--label=<label>] [--yes]
 ```
 
 `redirects list` shows each old address as a path such as `topics/seo`, where it leads now, why, its hits and when it was made. `redirects remove` takes those paths. To redirect a term before you delete it, set its target with `wp term meta update <term-id> axle_category_tag_trash_redirect_to <target-term-id>`.
@@ -145,6 +155,14 @@ Merging `source` into `target`:
 4. Deletes the source through the normal delete, so it lands in the trash with a snapshot of exactly which posts it was on.
 
 Undo restores the source on all its posts, then takes the target off the posts that gained it through the merge, moves child terms and menu links back, and recounts both terms. A big undo runs in the background like any big restore.
+
+## Checkpoints
+
+A checkpoint saves one taxonomy: every term with its name, slug, description, parent and ID, and which posts have which term. It is an `axle_ctt_check` post (hidden, not exported, kept when its author is deleted) with the terms as JSON chunks of 500 and the links as packed `term taxonomy ID:post ID` chunks of 5,000 in its meta. A taxonomy with more than 20,000 terms or 500,000 links gets none.
+
+**Compare** lists the terms that were deleted, the terms whose name, slug, parent or description changed, and, per term, how many posts would get it back and how many would lose it. Only posts that existed when the checkpoint was saved count, so a new post is never touched. Terms made since are left as they are.
+
+**Go back** saves a checkpoint of now first (without it nothing changes), recreates deleted terms under their old IDs unless the ID or slug is taken or the term is in the trash (restore it from there), puts names, slugs, descriptions and parents back, and fixes which posts have which term, only for posts that still exist. It runs in the request up to 20,000 changes; `wp axle-category-tag-trash checkpoint restore` has no limit. Taxonomies that do not belong to posts get the terms back, not the links. One is saved by itself before a clean-up, a merge and a move (one per taxonomy every ten minutes, so a bulk job takes one), and ten are kept per taxonomy, automatic ones first to go. This is not the Activity Log: that undoes single changes, a checkpoint takes a whole taxonomy back.
 
 ## How the clean-up, duplicates and move tools work
 
@@ -212,7 +230,7 @@ Each trashed term is an `axle_ctt_item` post (hidden, not exported, kept when it
 
 Items in the trash have the status `publish`, items being restored in the background `pending`, and merges that are still moving posts `draft`. The setting is the `axle_category_tag_trash_settings` option.
 
-Two more options, not autoloaded: `axle_category_tag_trash_moves` (the records of the last 20 moves) and `axle_category_tag_trash_duplicate_guard` (the guard switch). The duplicate key index is a transient.
+Checkpoints are `axle_ctt_check` posts and are removed on uninstall. Two more options, not autoloaded: `axle_category_tag_trash_moves` (the records of the last 20 moves) and `axle_category_tag_trash_duplicate_guard` (the guard switch). The duplicate key index is a transient.
 
 Redirects live in two options that are not autoloaded, so a normal page load never reads them: `axle_category_tag_trash_redirects` (one entry per old path, at most 1,000) and `axle_category_tag_trash_redirect_hits` (hits and last hit per old path). The term meta key `axle_category_tag_trash_redirect_to` holds the target set under "If this term is deleted". The Undo for a removed redirect is a short-lived transient per user. No visitor data is stored: a hit is a count and a time. The cron events are `axle_category_tag_trash_purge` (daily), `axle_category_tag_trash_empty`, `axle_category_tag_trash_restore_batch` and `axle_category_tag_trash_merge_batch`.
 

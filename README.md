@@ -35,6 +35,7 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 
 - **Undo** right after a delete, on every term screen, for single and bulk deletes
 - Before you delete, what still points at it: Query Loops and Latest Posts blocks that filter by the term, navigation links, menu links, widgets and links to its address, in templates, patterns, posts and pages. Shown before a row or bulk delete, with a redirect for its address picked right there, and on the term's edit screen
+- Checkpoints (Checkpoints tab): save a whole taxonomy before a big job, compare it with the site now, and go back to it. Deleted terms come back under their IDs, names, slugs and parents are put back, and the posts of each term are fixed. A checkpoint of now is saved first, and one is saved by itself before a clean-up, a merge or a move
 - Merge terms: "Merge into…" on every term screen, as a row action and a bulk action. Pick the term to keep, check the preview, confirm. The old term goes to the trash
 - Undo a merge: the old term comes back on all its posts, and the term you kept comes off only the posts that got it through the merge. Posts that had both keep both
 - Old term links keep working: change a slug, move a term under another parent or merge it, and its old address sends a 301 to the new one. Feeds and numbered pages follow. A new term that takes the old slug wins
