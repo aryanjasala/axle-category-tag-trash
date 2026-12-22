@@ -40,7 +40,7 @@
 | `axle_category_tag_trash_redirect_supports_taxonomy` | filter | `( bool $yes, string $taxonomy )`. Whether a taxonomy's old addresses redirect. Default `true` for public taxonomies with a rewrite rule, and only with pretty permalinks |
 | `axle_category_tag_trash_redirect_target_url` | filter | `( string $url, string $old_path, array $entry )`. The address an old address redirects to. Return an empty string to not redirect |
 | `axle_category_tag_trash_redirect_status` | filter | `( int $status )`. 301 (default), 302, 307 or 308 |
-| `axle_category_tag_trash_redirect_limit` | filter | `( int $limit )`. Redirects kept. The oldest go first. Default 1000 |
+| `axle_category_tag_trash_redirect_limit` | filter | `( int $limit )`. Redirects kept. The oldest go first, and Site Health and the Redirects tab warn when the list is full. Default 1000 |
 | `axle_category_tag_trash_redirect_descendant_limit` | filter | `( int $limit )`. Child terms checked for a changed address when a parent changes. Default 200 |
 | `axle_category_tag_trash_redirect_choices_limit` | filter | `( int $limit, string $taxonomy )`. Terms offered under "If this term is deleted". Default 200 |
 | `axle_category_tag_trash_redirects_per_page` | filter | `( int $per_page )`. Rows per page on the Redirects tab. Default 50 |
@@ -174,6 +174,8 @@ It needs pretty permalinks and a public taxonomy with a rewrite rule. A term tha
 A redirect points at a term, not at a fixed address, so there are no chains. If the term is renamed again, every old address leads to the last one. If a term is merged or deleted with a target, the old addresses that led to it follow to the target. Undoing a merge, or restoring a term, takes back the redirects it made and points the older ones at the restored term again.
 
 It runs on `template_redirect` at priority 9, before WordPress guesses a post for a 404, and only for a request that is not a real archive: a 404, a feed of a term that does not exist, or a term archive opened at an address other than its own (WordPress serves `/category/old-parent/child/` for a child that moved). A new term that takes the old slug wins. Feeds (`/feed/`, `/feed/atom/`) and numbered pages (`/page/2/`) of the old address redirect to the same part of the new one, and the query string is kept. The status is 301.
+
+When the list holds as many redirects as the limit, the next one removes the oldest, so its old address shows a 404; the Redirects tab and Site Health say when the list is full.
 
 A redirect whose target term was deleted does nothing, and Site Health says so. It works again when the term is restored.
 
