@@ -136,6 +136,72 @@ final class Usage {
 	}
 
 	/**
+	 * IDs of the terms of one taxonomy that blocks on the site filter by or link to.
+	 *
+	 * One pass over the same bounded set of templates, patterns, navigation menus and
+	 * content that find() reads, for callers that have many candidate terms, such as the clean-up.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return array<int, true> Keyed by term ID.
+	 */
+	public function referenced_ids( string $taxonomy ): array {
+		/** This filter is documented in src/Usage.php */
+		$site = $this->candidates( true, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_templates_checked', 500 ) ), array() );
+		/** This filter is documented in src/Usage.php */
+		$content = $this->candidates( false, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_posts_checked', 2000 ) ), array() );
+
+		$ids = array();
+		foreach ( array_merge( $site, $content ) as $row ) {
+			self::collect( parse_blocks( (string) $row->post_content ), $taxonomy, $ids );
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Collects the term IDs of one taxonomy that blocks show posts from or link to.
+	 *
+	 * @param array[]          $blocks   Parsed blocks.
+	 * @param string           $taxonomy Taxonomy name.
+	 * @param array<int, true> $ids      Term IDs as keys, filled in place.
+	 */
+	public static function collect( array $blocks, string $taxonomy, array &$ids ): void {
+		foreach ( $blocks as $block ) {
+			$name  = (string) ( $block['blockName'] ?? '' );
+			$attrs = is_array( $block['attrs'] ?? null ) ? $block['attrs'] : array();
+
+			if ( 'core/query' === $name ) {
+				$query   = is_array( $attrs['query'] ?? null ) ? $attrs['query'] : array();
+				$tax     = is_array( $query['taxQuery'] ?? null ) ? $query['taxQuery'] : array();
+				$include = $tax && ! array_diff( array_keys( $tax ), array( 'include', 'exclude' ) ) ? (array) ( $tax['include'] ?? array() ) : $tax;
+				$used    = (array) ( $include[ $taxonomy ] ?? array() );
+				if ( 'category' === $taxonomy ) {
+					$used = array_merge( $used, (array) ( $query['categoryIds'] ?? array() ) );
+				} elseif ( 'post_tag' === $taxonomy ) {
+					$used = array_merge( $used, (array) ( $query['tagIds'] ?? array() ) );
+				}
+				foreach ( $used as $id ) {
+					$ids[ (int) $id ] = true;
+				}
+			} elseif ( 'core/latest-posts' === $name && 'category' === $taxonomy ) {
+				foreach ( (array) ( $attrs['categories'] ?? array() ) as $category ) {
+					$ids[ (int) ( is_array( $category ) ? ( $category['id'] ?? 0 ) : $category ) ] = true;
+				}
+			} elseif ( in_array( $name, array( 'core/navigation-link', 'core/navigation-submenu' ), true ) && 'taxonomy' === ( $attrs['kind'] ?? '' ) ) {
+				$types = 'post_tag' === $taxonomy ? array( 'tag', 'post_tag' ) : array( $taxonomy );
+				if ( in_array( (string) ( $attrs['type'] ?? '' ), $types, true ) ) {
+					$ids[ (int) ( $attrs['id'] ?? 0 ) ] = true;
+				}
+			}
+
+			if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
+				self::collect( $block['innerBlocks'], $taxonomy, $ids );
+			}
+		}
+		unset( $ids[0] );
+	}
+
+	/**
 	 * Path of a term's archive address, as links on the site would hold it.
 	 *
 	 * @param \WP_Term $term The term.
@@ -496,7 +562,7 @@ final class Usage {
 
 				$name = is_array( $wp_registered_sidebars ) && isset( $wp_registered_sidebars[ $sidebar ]['name'] ) ? (string) $wp_registered_sidebars[ $sidebar ]['name'] : $sidebar;
 				/* translators: %s: widget area name, such as "Footer". */
-				$place  = sprintf( __( 'Widget in "%s"', 'axle-category-tag-trash' ), $name );
+				$place  = current_user_can( 'edit_theme_options' ) ? sprintf( __( 'Widget in "%s"', 'axle-category-tag-trash' ), $name ) : __( 'A widget', 'axle-category-tag-trash' );
 				$url    = current_user_can( 'edit_theme_options' ) ? admin_url( 'widgets.php' ) : '';
 				$blocks = parse_blocks( $instance[ $field ] );
 				foreach ( $terms as $term ) {
@@ -527,6 +593,10 @@ final class Usage {
 	 * @return string
 	 */
 	private static function menu_place( \WP_Term $menu ): string {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return __( 'A menu', 'axle-category-tag-trash' );
+		}
+
 		/* translators: %s: menu name. */
 		return sprintf( __( 'Menu "%s"', 'axle-category-tag-trash' ), $menu->name );
 	}
@@ -550,6 +620,13 @@ final class Usage {
 	private static function post_place( $row ): string {
 		$type  = get_post_type_object( (string) $row->post_type );
 		$label = $type ? (string) $type->labels->singular_name : (string) $row->post_type;
+
+		// Drafts, private posts and the like are not for everyone who may delete a term: name only the kind.
+		if ( ! current_user_can( 'read_post', (int) $row->ID ) ) {
+			/* translators: %s: kind of content, such as "Page" or "Template". */
+			return sprintf( __( '%s you cannot open', 'axle-category-tag-trash' ), $label );
+		}
+
 		$title = '' !== trim( (string) $row->post_title ) ? (string) $row->post_title : __( '(no title)', 'axle-category-tag-trash' );
 
 		/* translators: 1: kind of content, such as "Template" or "Page", 2: its title. */

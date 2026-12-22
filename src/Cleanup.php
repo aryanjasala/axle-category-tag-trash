@@ -19,6 +19,11 @@ defined( 'ABSPATH' ) || exit;
 final class Cleanup {
 
 	/**
+	 * Terms loaded into the cache with one query.
+	 */
+	private const PRIME_CHUNK = 500;
+
+	/**
 	 * Trash.
 	 *
 	 * @var Trash
@@ -101,6 +106,11 @@ final class Cleanup {
 			$kept[ (int) $term_id ] = true;
 		}
 
+		// Query Loops, Latest Posts blocks and navigation links that use the term, in templates, patterns, navigation menus and content.
+		foreach ( array_keys( ( new Usage() )->referenced_ids( $taxonomy ) ) as $term_id ) {
+			$kept[ (int) $term_id ] = true;
+		}
+
 		// Targets of redirects: an old address leads to them.
 		foreach ( Redirects::all() as $entry ) {
 			if ( $entry['taxonomy'] === $taxonomy && $entry['term'] ) {
@@ -111,8 +121,8 @@ final class Cleanup {
 		/**
 		 * Filters term IDs the clean-up keeps even though they are unused.
 		 *
-		 * Menu links and redirect targets are kept already. Add terms that blocks, widgets or
-		 * templates on your site refer to by ID.
+		 * Menu links, redirect targets and terms that Query Loops, Latest Posts blocks and navigation
+		 * links use are kept already. Add terms that widgets or other code on your site refer to by ID.
 		 *
 		 * @param array<int, true> $kept     Term IDs as keys.
 		 * @param string           $taxonomy Taxonomy name.
@@ -159,9 +169,15 @@ final class Cleanup {
 		$found = array();
 		$total = 0;
 
-		foreach ( $ids as $term_id ) {
+		foreach ( $ids as $position => $term_id ) {
 			$term_id = (int) $term_id;
-			$term    = get_term( $term_id, $taxonomy );
+
+			// One query per 500 terms instead of one per term: get_term() and the capability check read the cache.
+			if ( 0 === $position % self::PRIME_CHUNK ) {
+				_prime_term_caches( array_map( 'intval', array_slice( $ids, $position, self::PRIME_CHUNK ) ), false );
+			}
+
+			$term = get_term( $term_id, $taxonomy );
 
 			if ( isset( $kept[ $term_id ] ) || ! $term instanceof \WP_Term || Merger::is_default_term( $term ) || ( get_current_user_id() > 0 && ! current_user_can( 'delete_term', $term_id ) ) ) {
 				continue;
