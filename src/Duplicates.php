@@ -30,11 +30,23 @@ final class Duplicates implements Service {
 	private const INDEX_PREFIX = 'axle_category_tag_trash_dupe_index_';
 
 	/**
+	 * Query var that marks a term_exists() lookup the guard may answer.
+	 */
+	private const EXISTS_VAR = 'axle_category_tag_trash_near';
+
+	/**
 	 * Merging terms.
 	 *
 	 * @var Merger
 	 */
 	private Merger $merger;
+
+	/**
+	 * Whether find_near() is running, so its own term_exists() call is not answered again.
+	 *
+	 * @var bool
+	 */
+	private bool $busy = false;
 
 	/**
 	 * Sets up the finder.
@@ -51,6 +63,8 @@ final class Duplicates implements Service {
 	public function register(): void {
 		add_filter( 'pre_insert_term', array( $this, 'guard_term' ), 20, 2 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'guard_rest' ), 10, 3 );
+		add_filter( 'term_exists_default_query_args', array( $this, 'mark_exists_query' ), 10, 3 );
+		add_filter( 'terms_pre_query', array( $this, 'answer_exists_query' ), 10, 2 );
 		add_action( 'created_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'edited_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'delete_term', array( $this, 'forget_index' ), 10, 3 );
@@ -289,7 +303,14 @@ final class Duplicates implements Service {
 	 */
 	public function find_near( string $name, string $taxonomy ): ?\WP_Term {
 		$key = self::key( $name );
-		if ( '' === $key || term_exists( $name, $taxonomy ) ) {
+		if ( '' === $key ) {
+			return null;
+		}
+
+		$this->busy = true;
+		$exact      = term_exists( $name, $taxonomy );
+		$this->busy = false;
+		if ( $exact ) {
 			return null;
 		}
 
@@ -319,7 +340,8 @@ final class Duplicates implements Service {
 	/**
 	 * Turns away a new term that nearly repeats an existing one, on the term screen and in code.
 	 *
-	 * Over REST guard_rest() answers first, so the editor can reuse the existing term.
+	 * Over REST guard_rest() answers first, so the editor can reuse the existing term. Saving a post
+	 * with tags by name never gets here: answer_exists_query() hands back the existing term first.
 	 *
 	 * @param mixed  $term     Term name, or an error from an earlier filter.
 	 * @param string $taxonomy Taxonomy name.
@@ -344,6 +366,55 @@ final class Duplicates implements Service {
 			),
 			(int) $near->term_id
 		);
+	}
+
+	/**
+	 * Marks the term_exists() lookup of a new name, so a near-duplicate can be answered as the existing term.
+	 *
+	 * Core asks term_exists() before it creates a term in wp_set_object_terms(), and stops on the first
+	 * error from wp_insert_term(). Answering there keeps the rest of the tag list intact.
+	 *
+	 * @param mixed $defaults Query arguments of the lookup.
+	 * @param mixed $term     Term ID, slug or name being looked up.
+	 * @param mixed $taxonomy Taxonomy name, or an empty string.
+	 * @return mixed
+	 */
+	public function mark_exists_query( $defaults, $term = '', $taxonomy = '' ) {
+		if ( $this->busy || ! is_array( $defaults ) || ! is_string( $term ) || ! is_string( $taxonomy ) || '' === $taxonomy || '' === trim( $term ) ) {
+			return $defaults;
+		}
+
+		if ( ! self::guard_enabled( $taxonomy ) || ! $this->may_add( $taxonomy ) ) {
+			return $defaults;
+		}
+
+		$defaults[ self::EXISTS_VAR ] = $term;
+
+		return $defaults;
+	}
+
+	/**
+	 * Answers a marked lookup with the existing term a new name nearly repeats.
+	 *
+	 * @param mixed $terms Terms so far, null to run the query.
+	 * @param mixed $query The WP_Term_Query.
+	 * @return mixed
+	 */
+	public function answer_exists_query( $terms, $query ) {
+		if ( null !== $terms || $this->busy || ! is_object( $query ) || empty( $query->query_vars[ self::EXISTS_VAR ] ) ) {
+			return $terms;
+		}
+
+		$vars     = $query->query_vars;
+		$taxonomy = $vars['taxonomy'] ?? '';
+		$taxonomy = is_array( $taxonomy ) ? (string) reset( $taxonomy ) : (string) $taxonomy;
+		if ( '' === $taxonomy || 'all' !== ( $vars['fields'] ?? '' ) || ! is_string( $vars[ self::EXISTS_VAR ] ) ) {
+			return $terms;
+		}
+
+		$near = $this->find_near( wp_unslash( $vars[ self::EXISTS_VAR ] ), $taxonomy );
+
+		return $near ? array( $near ) : $terms;
 	}
 
 	/**
