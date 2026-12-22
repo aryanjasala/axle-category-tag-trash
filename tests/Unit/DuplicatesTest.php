@@ -100,6 +100,31 @@ final class DuplicatesTest extends TestCase {
 		$this->assertSame( 'cs', Duplicates::key( 'CS' ) );
 	}
 
+	public function test_short_words_keep_their_s_so_news_and_new_are_not_duplicates(): void {
+		$this->assertNotSame( Duplicates::key( 'News' ), Duplicates::key( 'New' ) );
+		$this->assertNotSame( Duplicates::key( 'Lens' ), Duplicates::key( 'Len' ) );
+		$this->assertSame( Duplicates::key( 'Jeans' ), Duplicates::key( 'Jean' ) );
+	}
+
+	public function test_the_plural_length_can_be_changed_by_a_filter(): void {
+		Filters\expectApplied( 'axle_category_tag_trash_duplicate_plural_min' )->once()->andReturn( 2 );
+
+		$this->assertSame( 'new', Duplicates::key( 'News' ) );
+	}
+
+	public function test_plus_and_hash_stay_part_of_the_key(): void {
+		$this->assertNotSame( Duplicates::key( 'C++' ), Duplicates::key( 'C#' ) );
+		$this->assertNotSame( Duplicates::key( 'C++' ), Duplicates::key( 'C' ) );
+		$this->assertNotSame( Duplicates::key( '.NET' ), Duplicates::key( 'NET Core' ) );
+	}
+
+	public function test_names_in_other_scripts_keep_their_own_key(): void {
+		$this->assertNotSame( Duplicates::key( '東京 2020' ), Duplicates::key( '大阪 2020' ) );
+		$this->assertNotSame( Duplicates::key( 'ब्लॉग 2024' ), Duplicates::key( 'समाचार 2024' ) );
+		$this->assertNotSame( '', Duplicates::key( 'ब्लॉग' ) );
+		$this->assertSame( Duplicates::key( '東京 2020' ), Duplicates::key( '東京-2020' ) );
+	}
+
 	public function test_the_key_can_be_changed_by_a_filter(): void {
 		Filters\expectApplied( 'axle_category_tag_trash_duplicate_key' )->once()->andReturn( 'custom' );
 
