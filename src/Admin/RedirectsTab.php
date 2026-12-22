@@ -247,6 +247,21 @@ final class RedirectsTab implements Service {
 		$everyone = $search ? Redirects::find( array( 'per_page' => 1 ) )['total'] : $found['total'];
 
 		$this->render_notices( $removed, $undone, $error );
+		if ( Redirects::at_limit() ) :
+			?>
+			<div class="notice notice-warning inline"><p>
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %s: number of redirects kept. */
+						__( 'The list is full: the plugin keeps %s redirects and each new one removes the oldest. Remove the ones nobody uses.', 'axle-category-tag-trash' ),
+						number_format_i18n( Redirects::limit() )
+					)
+				);
+				?>
+			</p></div>
+			<?php
+		endif;
 		?>
 		<p class="axle-intro actt-intro"><?php esc_html_e( 'When you change a term\'s slug, merge it, or delete it with a redirect target, its old address is sent to the new one. Visitors and search engines land on the right page instead of a 404. Feeds and numbered pages of the old address are sent along.', 'axle-category-tag-trash' ); ?></p>
 

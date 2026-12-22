@@ -131,6 +131,15 @@ final class Redirects implements Service {
 	}
 
 	/**
+	 * Whether the saved redirects fill the limit, so the next one drops the oldest.
+	 *
+	 * @return bool
+	 */
+	public static function at_limit(): bool {
+		return self::enabled() && count( self::all() ) >= self::limit();
+	}
+
+	/**
 	 * Most child terms whose addresses are checked when a term changes.
 	 *
 	 * @return int

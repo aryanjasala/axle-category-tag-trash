@@ -42,11 +42,6 @@ final class Merger implements Service {
 	private const LOCK_TTL = 600;
 
 	/**
-	 * Most menu links to one term that are moved.
-	 */
-	private const MENU_LINKS = 200;
-
-	/**
 	 * Trashed terms.
 	 *
 	 * @var Trash
@@ -849,7 +844,7 @@ final class Merger implements Service {
 				array(
 					'post_type'   => 'nav_menu_item',
 					'post_status' => 'any',
-					'numberposts' => self::MENU_LINKS,
+					'numberposts' => Snapshotter::menu_link_limit(),
 					'fields'      => 'ids',
 					// Menu items keep their target in meta; there is no other index.
 					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query

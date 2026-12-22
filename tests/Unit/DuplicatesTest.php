@@ -40,6 +40,7 @@ final class DuplicatesTest extends TestCase {
 				return strtr( (string) $text, array( 'é' => 'e', 'è' => 'e', 'ü' => 'u', 'ñ' => 'n' ) );
 			}
 		);
+		Functions\when( 'wp_unslash' )->returnArg();
 		Functions\when( 'get_transient' )->justReturn( false );
 		Functions\when( 'set_transient' )->justReturn( true );
 		Functions\when( 'get_taxonomy' )->alias(
@@ -97,6 +98,31 @@ final class DuplicatesTest extends TestCase {
 		$this->assertNotSame( Duplicates::key( 'Class' ), Duplicates::key( 'Clas' ) );
 		$this->assertSame( 'bonus', Duplicates::key( 'Bonus' ) );
 		$this->assertSame( 'cs', Duplicates::key( 'CS' ) );
+	}
+
+	public function test_short_words_keep_their_s_so_news_and_new_are_not_duplicates(): void {
+		$this->assertNotSame( Duplicates::key( 'News' ), Duplicates::key( 'New' ) );
+		$this->assertNotSame( Duplicates::key( 'Lens' ), Duplicates::key( 'Len' ) );
+		$this->assertSame( Duplicates::key( 'Jeans' ), Duplicates::key( 'Jean' ) );
+	}
+
+	public function test_the_plural_length_can_be_changed_by_a_filter(): void {
+		Filters\expectApplied( 'axle_category_tag_trash_duplicate_plural_min' )->once()->andReturn( 2 );
+
+		$this->assertSame( 'new', Duplicates::key( 'News' ) );
+	}
+
+	public function test_plus_and_hash_stay_part_of_the_key(): void {
+		$this->assertNotSame( Duplicates::key( 'C++' ), Duplicates::key( 'C#' ) );
+		$this->assertNotSame( Duplicates::key( 'C++' ), Duplicates::key( 'C' ) );
+		$this->assertNotSame( Duplicates::key( '.NET' ), Duplicates::key( 'NET Core' ) );
+	}
+
+	public function test_names_in_other_scripts_keep_their_own_key(): void {
+		$this->assertNotSame( Duplicates::key( '東京 2020' ), Duplicates::key( '大阪 2020' ) );
+		$this->assertNotSame( Duplicates::key( 'ब्लॉग 2024' ), Duplicates::key( 'समाचार 2024' ) );
+		$this->assertNotSame( '', Duplicates::key( 'ब्लॉग' ) );
+		$this->assertSame( Duplicates::key( '東京 2020' ), Duplicates::key( '東京-2020' ) );
 	}
 
 	public function test_the_key_can_be_changed_by_a_filter(): void {
@@ -160,5 +186,102 @@ final class DuplicatesTest extends TestCase {
 		$this->assertCount( 1, $groups );
 		$this->assertCount( 2, $groups[0] );
 		$this->assertSame( 1, $this->duplicates()->count_groups( 'post_tag' ) );
+	}
+
+	public function test_same_name_under_different_parents_is_not_a_group(): void {
+		Functions\when( 'get_terms' )->alias(
+			static function ( $args ) {
+				if ( 'id=>parent' === $args['fields'] ) {
+					return array( 20 => 1, 21 => 2, 22 => 1 );
+				}
+
+				return array(
+					20 => 'Reviews',
+					21 => 'Reviews',
+					22 => 'Review',
+				);
+			}
+		);
+
+		$groups = $this->duplicates()->groups( 'category' );
+
+		$this->assertCount( 1, $groups );
+		$this->assertSame( array( 20, 22 ), array_map( static fn( $member ) => $member['id'], $groups[0] ) );
+	}
+
+	public function test_the_scope_can_be_changed_by_a_filter(): void {
+		Filters\expectApplied( 'axle_category_tag_trash_duplicate_scope' )->once()->andReturn( 'fr' );
+
+		$this->assertSame( 'fr', Duplicates::scope( 5, 'post_tag', 0 ) );
+	}
+
+	public function test_a_flat_taxonomy_has_no_scope(): void {
+		$this->assertSame( '', Duplicates::scope( 5, 'post_tag', 0 ) );
+		$this->assertSame( 'p7', Duplicates::scope( 5, 'category', 7 ) );
+	}
+
+	public function test_the_guard_still_finds_a_near_duplicate_under_any_parent(): void {
+		Functions\when( 'get_terms' )->alias(
+			static function ( $args ) {
+				return 'id=>parent' === $args['fields'] ? array( 20 => 4 ) : array( 20 => 'Reviews' );
+			}
+		);
+
+		$this->assertSame( 20, $this->duplicates()->find_near( 'Re views', 'category' )->term_id );
+	}
+
+	public function test_a_lookup_of_a_new_name_is_marked_when_the_guard_is_on(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+
+		$defaults = $this->duplicates()->mark_exists_query( array( 'number' => 1 ), 'word press', 'post_tag' );
+
+		$this->assertSame( 'word press', $defaults['axle_category_tag_trash_near'] );
+	}
+
+	public function test_a_lookup_is_left_alone_when_the_guard_is_off_or_there_is_no_taxonomy(): void {
+		$defaults = array( 'number' => 1 );
+
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 'word press', 'post_tag' ) );
+
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 'word press', '' ) );
+		$this->assertSame( $defaults, $this->duplicates()->mark_exists_query( $defaults, 12, 'post_tag' ) );
+	}
+
+	public function test_a_marked_lookup_is_answered_with_the_existing_term_so_the_tag_list_survives(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$query                                     = (object) array(
+			'query_vars' => array(
+				'taxonomy'                    => array( 'post_tag' ),
+				'fields'                      => 'all',
+				'axle_category_tag_trash_near' => 'word press',
+			),
+		);
+
+		$answer = $this->duplicates()->answer_exists_query( null, $query );
+
+		$this->assertIsArray( $answer );
+		$this->assertCount( 1, $answer );
+		$this->assertSame( 10, $answer[0]->term_id );
+	}
+
+	public function test_an_unmarked_or_already_answered_lookup_is_not_touched(): void {
+		$plain = (object) array( 'query_vars' => array( 'taxonomy' => 'post_tag', 'fields' => 'all' ) );
+
+		$this->assertNull( $this->duplicates()->answer_exists_query( null, $plain ) );
+		$this->assertSame( array( 'x' ), $this->duplicates()->answer_exists_query( array( 'x' ), $plain ) );
+	}
+
+	public function test_a_marked_lookup_of_a_new_name_runs_normally(): void {
+		$this->options[ Duplicates::GUARD_OPTION ] = '1';
+		$query                                     = (object) array(
+			'query_vars' => array(
+				'taxonomy'                    => 'post_tag',
+				'fields'                      => 'all',
+				'axle_category_tag_trash_near' => 'Plugins',
+			),
+		);
+
+		$this->assertNull( $this->duplicates()->answer_exists_query( null, $query ) );
 	}
 }
