@@ -8,6 +8,7 @@
 namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
+use AryanX\Axle\CategoryTagTrash\Checkpoints;
 use AryanX\Axle\CategoryTagTrash\Cleanup;
 use AryanX\Axle\CategoryTagTrash\Duplicates;
 use AryanX\Axle\CategoryTagTrash\Mover;
@@ -24,12 +25,12 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ToolsTabs {
 
-	public const VIEWS = array( 'cleanup', 'duplicates', 'move' );
+	public const VIEWS = array( 'cleanup', 'duplicates', 'move', 'checkpoints' );
 
 	/**
 	 * Tasks that are forms, with a nonce for the task alone.
 	 */
-	public const FORM_TASKS = array( 'cleanup', 'dup_merge', 'dup_guard', 'move' );
+	public const FORM_TASKS = array( 'cleanup', 'dup_merge', 'dup_guard', 'move', 'checkpoint_save', 'checkpoint_restore', 'checkpoint_delete' );
 
 	/**
 	 * Tasks that are links, with a nonce for the task and the move ID.
@@ -58,22 +59,31 @@ final class ToolsTabs {
 	private Mover $mover;
 
 	/**
+	 * The Checkpoints tab.
+	 *
+	 * @var CheckpointsTab
+	 */
+	private CheckpointsTab $checkpoints_tab;
+
+	/**
 	 * Sets up the tabs.
 	 *
-	 * @param Cleanup    $cleanup    Clean-up logic.
-	 * @param Duplicates $duplicates Duplicate logic.
-	 * @param Mover      $mover      Move logic.
+	 * @param Cleanup     $cleanup    Clean-up logic.
+	 * @param Duplicates  $duplicates Duplicate logic.
+	 * @param Mover       $mover       Move logic.
+	 * @param Checkpoints $checkpoints Checkpoint logic.
 	 */
-	public function __construct( Cleanup $cleanup, Duplicates $duplicates, Mover $mover ) {
-		$this->cleanup    = $cleanup;
-		$this->duplicates = $duplicates;
-		$this->mover      = $mover;
+	public function __construct( Cleanup $cleanup, Duplicates $duplicates, Mover $mover, Checkpoints $checkpoints ) {
+		$this->checkpoints_tab = new CheckpointsTab( $checkpoints );
+		$this->cleanup         = $cleanup;
+		$this->duplicates      = $duplicates;
+		$this->mover           = $mover;
 	}
 
 	/**
 	 * URL of a tab.
 	 *
-	 * @param string                    $view cleanup, duplicates or move.
+	 * @param string                    $view cleanup, duplicates, move or checkpoints.
 	 * @param array<string, string|int> $args Extra query arguments.
 	 * @return string
 	 */
@@ -93,6 +103,8 @@ final class ToolsTabs {
 			$this->render_cleanup();
 		} elseif ( 'duplicates' === $view ) {
 			$this->render_duplicates();
+		} elseif ( 'checkpoints' === $view ) {
+			$this->checkpoints_tab->render();
 		} else {
 			$this->render_move();
 		}
@@ -636,6 +648,11 @@ final class ToolsTabs {
 		// Form fields are read after TrashPage::handle_action() verified the nonce for this task.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		$taxonomy = isset( $_POST['taxonomy'] ) ? sanitize_key( wp_unslash( $_POST['taxonomy'] ) ) : '';
+
+		if ( in_array( $task, CheckpointsTab::TASKS, true ) ) {
+			$this->checkpoints_tab->handle( $task );
+			return;
+		}
 
 		switch ( $task ) {
 			case 'cleanup':

@@ -222,7 +222,7 @@ final class Plugin {
 			new HitCounter(),
 			$this->old_addresses,
 			$this->duplicates,
-			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover ) ),
+			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ) ),
 			new TermScreen( $this->trash, $this->restorer ),
 			new DeleteCheck( $this->trash, new Usage() ),
 			new Abilities( $this->trash, $this->merger ),
