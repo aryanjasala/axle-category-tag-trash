@@ -90,6 +90,32 @@ test.describe( 'Clean up, Duplicates and Move', () => {
 		wp( 'option', 'delete', 'axle_category_tag_trash_duplicate_guard' );
 	} );
 
+	test( 'same-named categories under different parents are not offered as duplicates', async ( { page } ) => {
+		const books = term( 'category', 'ScopeBooks' );
+		const movies = term( 'category', 'ScopeMovies' );
+		term( 'category', 'ScopeReviews', books );
+		term( 'category', 'ScopeReviews', movies );
+		term( 'category', 'ScopeSame', books );
+		term( 'category', 'Scope Same', books );
+
+		await page.goto( `${ PAGE }&view=duplicates&taxonomy=category` );
+		await expect( page.locator( 'fieldset.actt-dupe-group', { hasText: 'ScopeSame' } ) ).toHaveCount( 1 );
+		await expect( page.locator( 'fieldset.actt-dupe-group', { hasText: 'ScopeReviews' } ) ).toHaveCount( 0 );
+	} );
+
+	test( 'a near-duplicate name in a tag list does not drop the other tags', async () => {
+		const existing = term( 'post_tag', 'ListGuardTag' );
+		wp( 'option', 'update', 'axle_category_tag_trash_duplicate_guard', '1' );
+		const id = Number( wp( 'post', 'create', '--post_title=List guard post', '--post_status=publish', '--porcelain' ) );
+
+		wpEval( `wp_set_current_user( 1 ); wp_set_post_terms( ${ id }, array( 'List Guard Tag', 'ListGuardFresh' ), 'post_tag' );` );
+
+		const names = wp( 'post', 'term', 'list', String( id ), 'post_tag', '--field=name' ).split( '\n' ).sort();
+		expect( names ).toEqual( [ 'ListGuardFresh', 'ListGuardTag' ] );
+		expect( wp( 'post', 'term', 'list', String( id ), 'post_tag', '--field=term_id' ).split( '\n' ) ).toContain( String( existing ) );
+		wp( 'option', 'delete', 'axle_category_tag_trash_duplicate_guard' );
+	} );
+
 	test( 'tags move to categories with their posts, the old address redirects, and Undo reverses it', async ( { page } ) => {
 		wp( 'rewrite', 'structure', '/%postname%/' );
 		const id = term( 'post_tag', 'Moved section' );
