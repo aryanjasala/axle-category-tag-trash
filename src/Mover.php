@@ -318,6 +318,8 @@ final class Mover {
 			}
 			// phpcs:enable
 
+			$menu_links = $this->retarget_menu_links( $term_id, $from, $to );
+
 			$parents[ $term_id ] = array(
 				'term'   => $term,
 				'tt_id'  => $tt_id,
@@ -325,6 +327,7 @@ final class Mover {
 				'parent' => (int) $term->parent,
 				'stayed' => $stayed,
 				'new'    => $new_parent,
+				'menu'   => $menu_links,
 				'ids'    => array_merge( array( $term_id ), array_keys( $stayed ) ),
 			);
 		}
@@ -360,6 +363,7 @@ final class Mover {
 				'parent'  => $info['parent'],
 				'new'     => $info['new'],
 				'stayed'  => $info['stayed'],
+				'menu'    => $info['menu'],
 				'path'    => $key,
 			);
 			$result['moved'][] = $term_id;
@@ -391,6 +395,58 @@ final class Mover {
 		do_action( 'axle_category_tag_trash_moved', $id, $from, $to, $result['moved'] );
 
 		return $result;
+	}
+
+	/**
+	 * Points the menu links of a moved term at its new taxonomy.
+	 *
+	 * Core reads a menu link's term from its taxonomy and drops the link as invalid when the
+	 * term is not there, so a link left on the old taxonomy would vanish from the front end.
+	 *
+	 * @param int    $term_id Term ID.
+	 * @param string $from    Taxonomy the term left.
+	 * @param string $to      Taxonomy it went to.
+	 * @return int[] Menu item IDs that were changed.
+	 */
+	private function retarget_menu_links( int $term_id, string $from, string $to ): array {
+		/**
+		 * Filters how many menu links of one moved term are pointed at the new taxonomy.
+		 *
+		 * @param int $limit Default 500.
+		 */
+		$limit = max( 1, (int) apply_filters( 'axle_category_tag_trash_move_menu_links', 500 ) );
+		$links = get_posts(
+			array(
+				'post_type'   => 'nav_menu_item',
+				'post_status' => 'any',
+				'numberposts' => $limit,
+				'fields'      => 'ids',
+				// Menu items keep their target in meta; there is no other index.
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'meta_query'  => array(
+					array(
+						'key'   => '_menu_item_type',
+						'value' => 'taxonomy',
+					),
+					array(
+						'key'   => '_menu_item_object',
+						'value' => $from,
+					),
+					array(
+						'key'   => '_menu_item_object_id',
+						'value' => $term_id,
+					),
+				),
+			)
+		);
+
+		$changed = array();
+		foreach ( $links as $link_id ) {
+			update_post_meta( (int) $link_id, '_menu_item_object', $to );
+			$changed[] = (int) $link_id;
+		}
+
+		return $changed;
 	}
 
 	/**
@@ -494,6 +550,13 @@ final class Mover {
 				$ids[] = (int) $child_id;
 			}
 			// phpcs:enable
+
+			// Menu links this move re-pointed go back with the term; one changed since is left alone.
+			foreach ( (array) ( $item['menu'] ?? array() ) as $link_id ) {
+				if ( get_post_meta( (int) $link_id, '_menu_item_object', true ) === $to ) {
+					update_post_meta( (int) $link_id, '_menu_item_object', $from );
+				}
+			}
 
 			$ids[]                = $term_id;
 			$tts[]                = $tt_id;
