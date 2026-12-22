@@ -284,11 +284,43 @@ final class Usage {
 		$this->walk( $blocks, $term, $kinds );
 
 		// A navigation link to the term also holds its address: say it once.
-		if ( '' !== $path && ! isset( $kinds[ self::NAVIGATION ] ) && false !== stripos( $content, $path ) ) {
+		if ( '' !== $path && ! isset( $kinds[ self::NAVIGATION ] ) && self::content_links_to( $content, $path ) ) {
 			$kinds[ self::ADDRESS ] = true;
 		}
 
 		return array_keys( $kinds );
+	}
+
+	/**
+	 * Whether some content links to exactly this address on this site.
+	 *
+	 * "/category/news/" is not found in "/category/news/politics/" or in a link to
+	 * another site that happens to use the same path.
+	 *
+	 * @param string $content The raw content.
+	 * @param string $path    The term's address, starting with a slash.
+	 * @return bool
+	 */
+	public static function content_links_to( string $content, string $path ): bool {
+		if ( '' === $path || ! preg_match_all( '#' . preg_quote( $path, '#' ) . '(?![\w%.~-])(?!/[\w%~-])#i', $content, $found, PREG_OFFSET_CAPTURE ) ) {
+			return false;
+		}
+
+		$host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+
+		foreach ( $found[0] as $match ) {
+			$before = substr( $content, 0, (int) $match[1] );
+			// A relative link: the address follows a quote, a bracket or a space.
+			if ( '' === $before || preg_match( '~[\s"\'(>=]$~', $before ) ) {
+				return true;
+			}
+			// An absolute link: it counts when the host is this site.
+			if ( preg_match( '~://([^/\s"\'<>]+)$~', $before, $m ) && strtolower( $m[1] ) === $host ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
