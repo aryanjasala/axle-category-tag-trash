@@ -633,6 +633,14 @@ final class Merger implements Service {
 		 */
 		do_action( 'axle_category_tag_trash_merged', $item_id, $source, $target, (int) $job['moved'] );
 
+		/**
+		 * Filters the notes shown after a merge.
+		 *
+		 * @param string[] $notes  Notes so far.
+		 * @param \WP_Term $source The term that was merged away.
+		 */
+		$notes = (array) apply_filters( 'axle_category_tag_trash_merge_notes', $notes, $source );
+
 		return $this->summary( $job_id, $job, $item_id, true, $notes );
 	}
 
