@@ -23,7 +23,7 @@
 | `axle_category_tag_trash_usage_posts_checked` | filter | `( int $limit )`. Posts, pages and other content the delete check reads, the most recently changed first. Default 2000 |
 | `axle_category_tag_trash_usage_templates_checked` | filter | `( int $limit )`. Templates, template parts, patterns and navigation menus the delete check reads. Default 500 |
 | `axle_category_tag_trash_usage_menu_links_checked` | filter | `( int $limit )`. Menu links the delete check reads. Default 200 |
-| `axle_category_tag_trash_usage_terms_checked` | filter | `( int $terms )`. Terms of a bulk delete the delete check looks at. Default 100 |
+| `axle_category_tag_trash_usage_terms_checked` | filter | `( int $terms )`. Terms the delete check looks at in one pass. A longer bulk delete is checked in several passes of this size. Default 100 |
 | `axle_category_tag_trash_snapshot_extra` | filter | `( array $extra, WP_Term $term )`. Extra data to keep with a deleted term, for plugins that store things about a term outside term meta. Key it by your plugin, read it back from `$snapshot->extra` on `axle_category_tag_trash_restored` and put it back there. Polylang's language and translations are kept this way |
 | `axle_category_tag_trash_capability` | filter | `( string $capability )`. Capability for Tools > Category & Tag Trash. Default `manage_categories`. Each restore and delete still checks the term's own taxonomy |
 | `axle_category_tag_trash_can_access_taxonomy` | filter | `( bool $allowed, string $taxonomy, string $context, int $user_id )`. Whether the user may use the trash for a taxonomy. `$context` is `list`, `restore`, `delete`, `merge` or `redirects`. The default follows the taxonomy's own `manage_terms`, `edit_terms` and `delete_terms` capabilities. Runs on the trash screen, row and bulk actions, the term screens and abilities. WP-CLI has no user, so it is not checked |
@@ -40,7 +40,7 @@
 | `axle_category_tag_trash_redirect_supports_taxonomy` | filter | `( bool $yes, string $taxonomy )`. Whether a taxonomy's old addresses redirect. Default `true` for public taxonomies with a rewrite rule, and only with pretty permalinks |
 | `axle_category_tag_trash_redirect_target_url` | filter | `( string $url, string $old_path, array $entry )`. The address an old address redirects to. Return an empty string to not redirect |
 | `axle_category_tag_trash_redirect_status` | filter | `( int $status )`. 301 (default), 302, 307 or 308 |
-| `axle_category_tag_trash_redirect_limit` | filter | `( int $limit )`. Redirects kept. The oldest go first. Default 1000 |
+| `axle_category_tag_trash_redirect_limit` | filter | `( int $limit )`. Redirects kept. The oldest go first, and Site Health and the Redirects tab warn when the list is full. Default 1000 |
 | `axle_category_tag_trash_redirect_descendant_limit` | filter | `( int $limit )`. Child terms checked for a changed address when a parent changes. Default 200 |
 | `axle_category_tag_trash_redirect_choices_limit` | filter | `( int $limit, string $taxonomy )`. Terms offered under "If this term is deleted". Default 200 |
 | `axle_category_tag_trash_redirects_per_page` | filter | `( int $per_page )`. Rows per page on the Redirects tab. Default 50 |
@@ -56,17 +56,21 @@
 | `axle_category_tag_trash_cleanup_limit` | filter | `( int $limit )`. Terms one clean-up run deletes. Default 500, at least 1 |
 | `axle_category_tag_trash_cleanup_max_posts` | filter | `( int $max )`. Highest post count the clean-up accepts as unused. Default 1 |
 | `axle_category_tag_trash_cleanup_scan_limit` | filter | `( int $limit )`. Candidate terms one clean-up looks at. Default 20000 |
-| `axle_category_tag_trash_cleanup_keep` | filter | `( array $kept, string $taxonomy )`. Term IDs (as keys) the clean-up keeps even though they are unused. Menu links and redirect targets are in it already |
+| `axle_category_tag_trash_cleanup_keep` | filter | `( array $kept, string $taxonomy )`. Term IDs (as keys) the clean-up keeps even though they are unused. Menu links, redirect targets and terms that Query Loops, Latest Posts blocks and navigation links use are in it already |
 | `axle_category_tag_trash_cleanup_term` | filter | `( bool $clean, WP_Term $term )`. Whether one unused term is cleaned up |
 | `axle_category_tag_trash_before_cleanup` | action | `( string $taxonomy, int[] $term_ids )`. A clean-up is about to delete these terms |
 | `axle_category_tag_trash_cleaned` | action | `( string $taxonomy, int[] $items )`. A clean-up finished. Restore the trash items to undo it |
-| `axle_category_tag_trash_duplicate_key` | filter | `( string $key, string $name )`. The key near-duplicate terms share. Default: lower case letters and digits only, accents removed, one plural s dropped |
+| `axle_category_tag_trash_duplicate_key` | filter | `( string $key, string $name )`. The key near-duplicate terms share. Default: lower case letters, digits and marks of any script, plus + and #, accents removed, one plural s dropped on names longer than 4 characters |
+| `axle_category_tag_trash_duplicate_plural_min` | filter | `( int $length )`. A trailing s counts as a plural only on names longer than this. Default 4, so News and New are not one group |
 | `axle_category_tag_trash_duplicate_scan_limit` | filter | `( int $limit )`. Terms of one taxonomy checked for duplicates. Default 50000 |
 | `axle_category_tag_trash_duplicate_groups` | filter | `( array $groups, string $taxonomy )`. The groups the Duplicates tab and WP-CLI show |
-| `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels |
+| `axle_category_tag_trash_duplicate_guard` | filter | `( bool $on, string $taxonomy )`. Whether a new term that nearly repeats an existing one is turned away. Default: the setting on the Duplicates tab, for taxonomies without levels that Polylang does not translate |
+| `axle_category_tag_trash_duplicate_scope` | filter | `( string $scope, int $term_id, string $taxonomy )`. What keeps same-named terms apart in the Duplicates tab. Default: the parent term and, with Polylang, the language. Return another string for another translation plugin |
 | `axle_category_tag_trash_duplicates_merged` | action | `( string $taxonomy, int $target, int[] $items )`. A group of duplicates was merged |
 | `axle_category_tag_trash_can_move` | filter | `( bool $allowed, string $from, string $to )`. Whether the user may move terms between these taxonomies, after both taxonomies' capabilities |
+| `axle_category_tag_trash_menu_links_limit` | filter | `( int $limit )`. Menu links of one term that a delete or a merge saves, and a restore puts back. Default 500, at least 1 |
 | `axle_category_tag_trash_move_limit` | filter | `( int $limit )`. Terms one move handles. Default 200 |
+| `axle_category_tag_trash_move_menu_links` | filter | `( int $limit )`. Menu links of one moved term that are pointed at the new taxonomy. Default 500, at least 1 |
 | `axle_category_tag_trash_move_records` | filter | `( int $count )`. Past moves that can still be undone. Default 20 |
 | `axle_category_tag_trash_before_move` | action | `( string $from, string $to, int[] $term_ids )`. Terms are about to move |
 | `axle_category_tag_trash_moved` | action | `( string $id, string $from, string $to, int[] $term_ids )`. Terms moved. Carry data kept outside the term here, such as per-term SEO settings |
@@ -109,7 +113,7 @@ wp axle-category-tag-trash redirects list [--taxonomy=<taxonomy>] [--format=tabl
 wp axle-category-tag-trash redirects remove <old-path>...
 wp axle-category-tag-trash old-addresses [--min=<visits>] [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
 wp axle-category-tag-trash redirect-old <id> (--term=<term-id> | --address=<address>)
-wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--dry-run]
+wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--dry-run] [--yes]
 wp axle-category-tag-trash duplicates [--taxonomy=<taxonomy>] [--merge] [--format=table|csv|json|count]
 wp axle-category-tag-trash move <term>... --from=<taxonomy> --to=<taxonomy> [--dry-run]
 wp axle-category-tag-trash move-undo <id>
@@ -152,7 +156,7 @@ Undo restores the source on all its posts, then takes the target off the posts t
 
 **Duplicates.** Each term name becomes a key: accents removed, lower case, only letters and digits, one trailing plural `s` dropped (not in "class", "bonus" or "analysis"). Terms of one taxonomy with the same key form a group. The key index is cached for an hour per taxonomy and dropped when a term is created, edited or deleted. Merging a group runs the normal merge for each term into the one you keep, so every merged-away term has its own trash item, and the Undo link restores them all. The guard (off until you switch it on, tag-like taxonomies only) answers a new near-duplicate with core's `term_exists` error and the existing term's ID: the block editor tag field uses that term, and the Tags screen shows its name. It never reveals a term to someone who cannot add terms to the taxonomy.
 
-**Move.** Only the taxonomy and parent of the term's `term_taxonomy` row change, so the term keeps its ID, slug, meta and every post. The two taxonomies must share a content type, the term must not clash with a term of the same slug in the target, and the default term stays. A term whose parent moves along keeps it when the target has levels; otherwise it becomes top level. Child terms that stay behind move up to the nearest ancestor that stays. The old archive address gets a redirect to the new one. The record of a move (ID, parents, redirects) is kept for the last 20 moves, and Undo puts the rows, parents and children back and removes those redirects. Data kept outside the term (an SEO plugin's per-term settings, for example) is not moved: hook `axle_category_tag_trash_moved`.
+**Move.** Only the taxonomy and parent of the term's `term_taxonomy` row change, so the term keeps its ID, slug, meta and every post. The two taxonomies must share a content type, the term must not clash with a term of the same slug in the target, and the default term stays. A term whose parent moves along keeps it when the target has levels; otherwise it becomes top level. Child terms that stay behind move up to the nearest ancestor that stays. The old archive address gets a redirect to the new one. Classic menu links to the term follow it to the new taxonomy; the preview lists them, and the Query Loops, Latest Posts blocks and navigation links that name the old taxonomy, which stop matching until you pick the term again. The record of a move (ID, parents, redirects) is kept for the last 20 moves, and Undo puts the rows, parents, children and menu links back and removes those redirects. A parent deleted since the move is not brought back: the term returns at the top level and the result says so. Data kept outside the term (an SEO plugin's per-term settings, for example) is not moved: hook `axle_category_tag_trash_moved`.
 
 ## Old addresses of deleted terms
 
@@ -174,6 +178,8 @@ It needs pretty permalinks and a public taxonomy with a rewrite rule. A term tha
 A redirect points at a term, not at a fixed address, so there are no chains. If the term is renamed again, every old address leads to the last one. If a term is merged or deleted with a target, the old addresses that led to it follow to the target. Undoing a merge, or restoring a term, takes back the redirects it made and points the older ones at the restored term again.
 
 It runs on `template_redirect` at priority 9, before WordPress guesses a post for a 404, and only for a request that is not a real archive: a 404, a feed of a term that does not exist, or a term archive opened at an address other than its own (WordPress serves `/category/old-parent/child/` for a child that moved). A new term that takes the old slug wins. Feeds (`/feed/`, `/feed/atom/`) and numbered pages (`/page/2/`) of the old address redirect to the same part of the new one, and the query string is kept. The status is 301.
+
+When the list holds as many redirects as the limit, the next one removes the oldest, so its old address shows a 404; the Redirects tab and Site Health say when the list is full.
 
 A redirect whose target term was deleted does nothing, and Site Health says so. It works again when the term is restored.
 
