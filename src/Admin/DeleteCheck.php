@@ -29,6 +29,7 @@ final class DeleteCheck implements Service {
 
 	private const AJAX_USAGE = 'axle_category_tag_trash_usage';
 	private const AJAX_PLAN  = 'axle_category_tag_trash_plan_redirect';
+	private const AJAX_FIELD = 'axle_category_tag_trash_usage_field';
 	private const NONCE      = 'axle_category_tag_trash_delete_check';
 
 	/**
@@ -64,6 +65,7 @@ final class DeleteCheck implements Service {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_action( 'wp_ajax_' . self::AJAX_USAGE, array( $this, 'ajax_usage' ) );
 		add_action( 'wp_ajax_' . self::AJAX_PLAN, array( $this, 'ajax_plan' ) );
+		add_action( 'wp_ajax_' . self::AJAX_FIELD, array( $this, 'ajax_field' ) );
 	}
 
 	/**
@@ -114,10 +116,14 @@ final class DeleteCheck implements Service {
 			array(
 				'usageAction' => self::AJAX_USAGE,
 				'planAction'  => self::AJAX_PLAN,
+				'fieldAction' => self::AJAX_FIELD,
 				'nonce'       => wp_create_nonce( self::NONCE ),
 				'taxonomy'    => $taxonomy,
 				'i18n'        => array(
 					'checking'     => __( 'Checking where it is used…', 'axle-category-tag-trash' ),
+					'nothing'      => __( 'Nothing found. No Query Loop, Latest Posts block, navigation link, menu link, widget or link to its address uses it.', 'axle-category-tag-trash' ),
+					'kept'         => __( 'If you delete it, these stop working until it comes back. Undo, or a restore from the trash, brings it back with the same ID.', 'axle-category-tag-trash' ),
+					'fieldFailed'  => __( 'The check could not run. Reload the page to try again.', 'axle-category-tag-trash' ),
 					'undo'         => __( 'It goes to the trash. Undo, or a restore later, brings it back with the same ID, and these work again.', 'axle-category-tag-trash' ),
 					'undoMany'     => __( 'They go to the trash. Undo, or a restore later, brings them back with the same IDs, and these work again.', 'axle-category-tag-trash' ),
 					'redirectOne'  => __( 'Send its address to', 'axle-category-tag-trash' ),
@@ -143,43 +149,48 @@ final class DeleteCheck implements Service {
 			return;
 		}
 
-		$found = $this->usage->find( array( $term ) );
-		$items = $found['terms'][ (int) $term->term_id ] ?? array();
+		// The content scan runs in an ajax call after the screen is shown, so opening the screen stays quick.
 		?>
 		<tr class="form-field actt-usage-field">
 			<th scope="row"><?php esc_html_e( 'Where it is used', 'axle-category-tag-trash' ); ?></th>
 			<td>
-				<?php if ( $items ) : ?>
-					<?php self::print_items( $items ); ?>
-					<p class="description"><?php esc_html_e( 'If you delete it, these stop working until it comes back. Undo, or a restore from the trash, brings it back with the same ID.', 'axle-category-tag-trash' ); ?></p>
-				<?php else : ?>
-					<p><?php esc_html_e( 'Nothing found. No Query Loop, Latest Posts block, navigation link, menu link, widget or link to its address uses it.', 'axle-category-tag-trash' ); ?></p>
-				<?php endif; ?>
-				<?php if ( $found['limited'] ) : ?>
-					<p class="description"><?php echo esc_html( self::limited_note( $found['checked'] ) ); ?></p>
-				<?php endif; ?>
+				<div class="actt-usage-field__body" data-term="<?php echo esc_attr( (string) $term->term_id ); ?>" aria-live="polite">
+					<p><?php esc_html_e( 'Checking where it is used…', 'axle-category-tag-trash' ); ?></p>
+				</div>
 			</td>
 		</tr>
 		<?php
 	}
 
 	/**
-	 * Prints a list of places.
-	 *
-	 * @param array<int, array{kind: string, place: string, url: string, effect: string}> $items Places from Usage::find().
+	 * Answers what uses one term, for the "Where it is used" field of its edit screen.
 	 */
-	private static function print_items( array $items ): void {
-		echo '<ul class="actt-usage__list">';
-		foreach ( $items as $item ) {
-			echo '<li>';
-			if ( '' !== $item['url'] ) {
-				printf( '<a href="%s">%s</a>', esc_url( $item['url'] ), esc_html( $item['place'] ) );
-			} else {
-				echo '<strong>' . esc_html( $item['place'] ) . '</strong>';
-			}
-			echo ': ' . esc_html( $item['effect'] ) . '</li>';
+	public function ajax_field(): void {
+		check_ajax_referer( self::NONCE );
+
+		$taxonomy = isset( $_POST['taxonomy'] ) ? sanitize_key( wp_unslash( $_POST['taxonomy'] ) ) : '';
+		$term_id  = isset( $_POST['term'] ) ? absint( wp_unslash( $_POST['term'] ) ) : 0;
+		$term     = $term_id ? get_term( $term_id, $taxonomy ) : null;
+		if ( ! $term instanceof \WP_Term || ! $this->enabled( $taxonomy ) || ! current_user_can( 'edit_term', $term_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'Sorry, you are not allowed to do that.', 'axle-category-tag-trash' ) ), 403 );
 		}
-		echo '</ul>';
+
+		$found = $this->usage->find( array( $term ) );
+		$items = array();
+		foreach ( $found['terms'][ $term_id ] ?? array() as $item ) {
+			$items[] = array(
+				'place'  => self::plain( $item['place'] ),
+				'url'    => esc_url_raw( $item['url'] ),
+				'effect' => $item['effect'],
+			);
+		}
+
+		wp_send_json_success(
+			array(
+				'items' => $items,
+				'note'  => $found['limited'] ? self::limited_note( $found['checked'] ) : '',
+			)
+		);
 	}
 
 	/**
@@ -231,7 +242,7 @@ final class DeleteCheck implements Service {
 		}
 
 		$terms = self::posted_terms( $taxonomy, 'delete_term' );
-		$found = $this->usage->find( $terms );
+		$found = $this->usage->find_all( $terms );
 		$names = wp_list_pluck( $terms, 'name', 'term_id' );
 		$used  = array();
 		foreach ( $found['terms'] as $term_id => $items ) {
