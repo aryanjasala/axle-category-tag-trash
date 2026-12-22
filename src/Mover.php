@@ -457,6 +457,8 @@ final class Mover {
 		$ids    = array();
 		$tts    = array();
 
+		$moved = array_map( 'intval', wp_list_pluck( (array) $record['terms'], 'term_id' ) );
+
 		foreach ( (array) $record['terms'] as $item ) {
 			$term_id = (int) $item['term_id'];
 			$tt_id   = (int) $item['tt_id'];
@@ -471,12 +473,23 @@ final class Mover {
 				continue;
 			}
 
+			// A parent deleted since the move would leave the term hanging off nothing, and out of the list.
+			$parent = (int) $item['parent'];
+			if ( $parent > 0 && ! in_array( $parent, $moved, true ) && ! get_term( $parent, $from ) instanceof \WP_Term ) {
+				$parent             = 0;
+				$result['errors'][] = sprintf(
+					/* translators: %d: term ID. */
+					__( 'The old parent of term %d no longer exists, so it was put back at the top level.', 'axle-category-tag-trash' ),
+					$term_id
+				);
+			}
+
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Core has no function that changes the taxonomy of an existing term row.
 			$wpdb->update(
 				$wpdb->term_taxonomy,
 				array(
 					'taxonomy' => $from,
-					'parent'   => (int) $item['parent'],
+					'parent'   => $parent,
 				),
 				array( 'term_taxonomy_id' => $tt_id )
 			);
