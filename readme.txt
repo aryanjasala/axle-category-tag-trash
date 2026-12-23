@@ -4,7 +4,7 @@ Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.3.0
+Stable tag: 3.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -150,6 +150,26 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 6. Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address.
 
 == Changelog ==
+
+= 3.4.0 =
+* Fix: count a link as the term address only when it is this term on this site
+* Fix: keep every removed redirect for Undo, not only the last
+* New: save a taxonomy as a checkpoint and go back to it
+* New: merge or move a term and what used it follows
+* Fix: cap the objects one bulk merge request moves
+* Fix: open the term edit screen without scanning content first
+* Fix: warn when the redirect list is full
+* Fix: restore up to 500 menu links of a deleted term
+* Fix: ask before the CLI clean-up deletes
+* Fix: undo a move without a parent that no longer exists
+* Fix: check every selected term before a bulk delete
+* Fix: keep menu links of a moved term and list what uses it
+* Fix: keep terms that blocks use when cleaning up
+* Fix: open the Clean up tab without one query per term
+* Fix: stop showing titles of posts the user cannot read
+* Fix: keep same-named terms under other parents out of duplicates
+* Fix: stop grouping News and New or C++ and C# as duplicates
+* Fix: keep the other tags when a saved list repeats a tag
 
 = 3.3.0 =
 * New: clean up unused tags, merge duplicates, move terms
