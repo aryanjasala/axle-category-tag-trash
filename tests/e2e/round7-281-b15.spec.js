@@ -14,7 +14,8 @@ test.describe( 'CLI clean-up asks first', () => {
 	test( 'cleanup deletes nothing without --yes and works with it', () => {
 		const id = term( 'Round7 cli unused' );
 
-		expect( () => wp( 'axle-category-tag-trash', 'cleanup', '--taxonomy=post_tag' ) ).toThrow();
+		// With nobody to answer the question, WP-CLI takes it as no and stops without an error code.
+		expect( wp( 'axle-category-tag-trash', 'cleanup', '--taxonomy=post_tag' ) ).not.toContain( 'went to the trash' );
 		expect( exists( id ) ).toBe( true );
 
 		expect( wp( 'axle-category-tag-trash', 'cleanup', '--taxonomy=post_tag', '--yes' ) ).toContain( 'went to the trash' );
