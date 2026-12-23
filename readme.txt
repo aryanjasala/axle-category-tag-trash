@@ -4,7 +4,7 @@ Tags: trash, categories, tags, undo, restore
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.4.0
+Stable tag: 3.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -150,6 +150,14 @@ Yes. The posts are saved in small chunks, so the trash stays light. A restore br
 6. Before a category is deleted: a menu and a Query Loop on the home page still use it, with a redirect for its address.
 
 == Changelog ==
+
+= 3.5.0 =
+* Fix: keep WPML languages apart on the Duplicates tab
+* New: repoint blocks when a term is deleted with a redirect
+* Fix: keep backslashes in checkpoint names
+* Fix: keep backslashes in menu labels when a term is restored
+* Fix: exit with an error when a WP-CLI command leaves work undone
+* Fix: keep child term descriptions when a child moves to another parent
 
 = 3.4.0 =
 * Fix: count a link as the term address only when it is this term on this site
