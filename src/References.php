@@ -1,6 +1,6 @@
 <?php
 /**
- * Makes what pointed at a term follow it when the term is merged or moved.
+ * Makes what pointed at a term follow it when the term is merged, moved, or deleted with a redirect target.
  *
  * @package AryanX\Axle\CategoryTagTrash
  */
@@ -23,6 +23,11 @@ final class References implements Service {
 	public const OPTION = 'axle_category_tag_trash_followed';
 
 	/**
+	 * Transient prefix for the notes about deletes, per user, so the term screen can say what followed.
+	 */
+	private const NOTES_PREFIX = 'axle_category_tag_trash_follow_notes_';
+
+	/**
 	 * The opening comment of the blocks that can name a term: prefix, block, attributes, suffix.
 	 */
 	private const COMMENT = '~(<!--\s+wp:(?:core/)?(query|latest-posts|navigation-link|navigation-submenu)\s+)(\{.*?\})(\s+/?-->)~s';
@@ -42,6 +47,13 @@ final class References implements Service {
 	private array $notes = array();
 
 	/**
+	 * Terms about to be deleted that have a redirect target, by term ID: the term, its address, the target and the trash item.
+	 *
+	 * @var array<int, array{term: \WP_Term, url: string, target: int, item: int}>
+	 */
+	private array $deleting = array();
+
+	/**
 	 * Sets up the service.
 	 *
 	 * @param Usage $usage Finds what uses a term.
@@ -54,6 +66,10 @@ final class References implements Service {
 	 * Adds the hooks.
 	 */
 	public function register(): void {
+		add_action( 'pre_delete_term', array( $this, 'before_delete' ), 10, 2 );
+		add_action( 'axle_category_tag_trash_trashed', array( $this, 'note_item' ), 10, 2 );
+		add_action( 'delete_term', array( $this, 'after_delete' ), 20, 3 );
+		add_action( 'axle_category_tag_trash_restored', array( $this, 'after_restore' ), 10, 3 );
 		add_action( 'axle_category_tag_trash_merged', array( $this, 'after_merge' ), 10, 3 );
 		add_action( 'axle_category_tag_trash_merge_undone', array( $this, 'after_merge_undo' ), 10, 3 );
 		add_action( 'axle_category_tag_trash_moved', array( $this, 'after_move' ), 10, 4 );
@@ -69,7 +85,7 @@ final class References implements Service {
 	 */
 	public static function enabled(): bool {
 		/**
-		 * Filters whether a merge or a move rewrites the Query Loops, Latest Posts blocks and navigation links that use the term.
+		 * Filters whether a merge, a move, or a delete with a redirect target rewrites the Query Loops, Latest Posts blocks and navigation links that use the term.
 		 *
 		 * @param bool $enabled Default true.
 		 */
@@ -347,6 +363,117 @@ final class References implements Service {
 	}
 
 	/**
+	 * Remembers a term with a redirect target before it is deleted: its address is gone afterwards.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 */
+	public function before_delete( $term_id, $taxonomy ): void {
+		$term_id  = (int) $term_id;
+		$taxonomy = (string) $taxonomy;
+
+		// A merge deletes its source too, and moves the blocks to the merge target itself.
+		if ( Snapshotter::is_quiet() || ! self::enabled() || ! Redirects::enabled() || ! Redirects::supports( $taxonomy ) ) {
+			return;
+		}
+
+		$target = (int) get_term_meta( $term_id, Redirects::TARGET_META, true );
+		$term   = $target > 0 && $target !== $term_id ? get_term( $term_id, $taxonomy ) : null;
+		if ( $term instanceof \WP_Term ) {
+			$this->deleting[ $term_id ] = array(
+				'term'   => clone $term,
+				'url'    => $this->url( $term ),
+				'target' => $target,
+				'item'   => 0,
+			);
+		}
+	}
+
+	/**
+	 * Notes that the deleted term was kept in the trash, so there is an Undo for it.
+	 *
+	 * @param int   $item_id  Trash item ID.
+	 * @param mixed $snapshot What was saved, a Snapshot.
+	 */
+	public function note_item( $item_id, $snapshot ): void {
+		if ( $snapshot instanceof Snapshot && isset( $this->deleting[ $snapshot->term_id ] ) ) {
+			$this->deleting[ $snapshot->term_id ]['item'] = (int) $item_id;
+		}
+	}
+
+	/**
+	 * Points the blocks of a deleted term at its redirect target.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param int    $tt_id    Term taxonomy ID.
+	 * @param string $taxonomy Taxonomy name.
+	 */
+	public function after_delete( $term_id, $tt_id, $taxonomy ): void {
+		unset( $tt_id );
+		$term_id = (int) $term_id;
+		$pending = $this->deleting[ $term_id ] ?? null;
+		unset( $this->deleting[ $term_id ] );
+
+		// Without a trash item there would be no Undo, so nothing is rewritten.
+		if ( ! $pending || ! $pending['item'] ) {
+			return;
+		}
+
+		$target = get_term( $pending['target'], (string) $taxonomy );
+		if ( ! $target instanceof \WP_Term ) {
+			return;
+		}
+
+		$notes = $this->follow( self::delete_key( (string) $taxonomy, $term_id ), array( array( $pending['term'], $target, $pending['url'] ) ) );
+		$user  = get_current_user_id();
+		if ( $notes && $user ) {
+			$kept = get_transient( self::NOTES_PREFIX . $user );
+			$kept = is_array( $kept ) ? $kept : array();
+
+			$kept[ $taxonomy . ':' . $term_id ] = $notes;
+			set_transient( self::NOTES_PREFIX . $user, array_slice( $kept, -50, null, true ), 5 * MINUTE_IN_SECONDS );
+		}
+	}
+
+	/**
+	 * Puts the blocks back after a deleted term was restored with its ID.
+	 *
+	 * @param int    $term_id  Restored term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @param mixed  $snapshot What was saved, a Snapshot.
+	 */
+	public function after_restore( $term_id, $taxonomy, $snapshot ): void {
+		// Under another ID the old comments would name a term that is not this one, so the blocks stay on the target.
+		if ( $snapshot instanceof Snapshot && (int) $term_id === $snapshot->term_id ) {
+			$this->undo( self::delete_key( (string) $taxonomy, $snapshot->term_id ) );
+		}
+	}
+
+	/**
+	 * Takes the notes about what followed the current user's deletes, once.
+	 *
+	 * @param string $term Only the term named `taxonomy:id`, or all of them when empty.
+	 * @return string[]
+	 */
+	public static function take_delete_notes( string $term = '' ): array {
+		$user = get_current_user_id();
+		$kept = $user ? get_transient( self::NOTES_PREFIX . $user ) : false;
+		if ( ! is_array( $kept ) ) {
+			return array();
+		}
+
+		$taken = '' === $term ? $kept : array_intersect_key( $kept, array( $term => true ) );
+		$rest  = array_diff_key( $kept, $taken );
+		if ( $rest ) {
+			set_transient( self::NOTES_PREFIX . $user, $rest, 5 * MINUTE_IN_SECONDS );
+		} else {
+			delete_transient( self::NOTES_PREFIX . $user );
+		}
+
+		return $taken ? array_merge( ...array_values( $taken ) ) : array();
+	}
+
+	/**
 	 * Follows a merge.
 	 *
 	 * @param int   $item_id Trash item ID of the merged-away term.
@@ -462,10 +589,21 @@ final class References implements Service {
 	}
 
 	/**
+	 * Key of the record of a delete.
+	 *
+	 * @param string $taxonomy Taxonomy of the deleted term.
+	 * @param int    $term_id  Its ID.
+	 * @return string
+	 */
+	public static function delete_key( string $taxonomy, int $term_id ): string {
+		return 'delete:' . $taxonomy . ':' . $term_id;
+	}
+
+	/**
 	 * Rewrites what uses the old terms, and keeps what it changed.
 	 *
-	 * @param string                           $key   Key of the record.
-	 * @param array<int, array<int, \WP_Term>> $pairs Each old term, with its old taxonomy (it need not exist any more), and the term that replaces it.
+	 * @param string                        $key   Key of the record.
+	 * @param array<int, array<int, mixed>> $pairs Each old term, with its old taxonomy (it need not exist any more), the term that replaces it, and optionally the old address.
 	 * @return string[] Notes saying what was changed.
 	 */
 	private function follow( string $key, array $pairs ): array {
@@ -481,7 +619,7 @@ final class References implements Service {
 				'from_id'       => (int) $old->term_id,
 				'to_taxonomy'   => $new->taxonomy,
 				'to_id'         => (int) $new->term_id,
-				'from_url'      => $this->url( $old ),
+				'from_url'      => $pair[2] ?? $this->url( $old ),
 				'to_url'        => $this->url( $new ),
 				'to_name'       => $new->name,
 			);
@@ -560,7 +698,7 @@ final class References implements Service {
 		/**
 		 * Fires after the blocks that used a term were pointed at its replacement.
 		 *
-		 * @param string $key    Key of the merge or the move.
+		 * @param string $key    Key of the merge, the move or the delete.
 		 * @param array  $pairs  Each old term and the term that replaces it.
 		 * @param int    $places Posts, templates, patterns and navigation menus that were changed.
 		 * @param int    $blocks Blocks that were changed.
