@@ -30,6 +30,11 @@ final class Duplicates implements Service {
 	private const INDEX_PREFIX = 'axle_category_tag_trash_dupe_index_';
 
 	/**
+	 * Between a key and the scope that keeps its terms apart in the index.
+	 */
+	private const SCOPE_SEPARATOR = "\x1f";
+
+	/**
 	 * Query var that marks a term_exists() lookup the guard may answer.
 	 */
 	private const EXISTS_VAR = 'axle_category_tag_trash_near';
@@ -102,6 +107,67 @@ final class Duplicates implements Service {
 	}
 
 	/**
+	 * The language of a term, from Polylang, or an empty string.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @return string
+	 */
+	private static function language( int $term_id, string $taxonomy ): string {
+		if ( ! self::translated( $taxonomy ) || ! function_exists( 'pll_get_term_language' ) ) {
+			return '';
+		}
+
+		$language = pll_get_term_language( $term_id, 'slug' );
+
+		return is_string( $language ) ? $language : '';
+	}
+
+	/**
+	 * Whether Polylang translates a taxonomy, so its terms in other languages are not duplicates.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	public static function translated( string $taxonomy ): bool {
+		return function_exists( 'pll_is_translated_taxonomy' ) && pll_is_translated_taxonomy( $taxonomy );
+	}
+
+	/**
+	 * What keeps two terms with the same name apart: their parent and their language.
+	 *
+	 * Same name under two parents, or in two languages, is two terms on purpose.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $parent_id Parent term ID, 0 for a flat taxonomy.
+	 * @return string Empty when nothing keeps them apart.
+	 */
+	public static function scope( int $term_id, string $taxonomy, int $parent_id ): string {
+		$scope = array();
+		if ( $parent_id > 0 ) {
+			$scope[] = 'p' . $parent_id;
+		}
+
+		$language = self::language( $term_id, $taxonomy );
+		if ( '' !== $language ) {
+			$scope[] = 'l' . $language;
+		}
+
+		/**
+		 * Filters what keeps same-named terms apart when looking for duplicates.
+		 *
+		 * Terms with the same key and the same scope are one group. Default: the parent and, with
+		 * Polylang, the language. Return another string, for example a WPML language code.
+		 *
+		 * @param string $scope    Parent and language, joined.
+		 * @param int    $term_id  Term ID.
+		 * @param string $taxonomy Taxonomy name.
+		 */
+		return (string) apply_filters( 'axle_category_tag_trash_duplicate_scope', implode( '|', $scope ), $term_id, $taxonomy );
+	}
+
+	/**
 	 * Length a name must pass before one trailing "s" is ignored.
 	 *
 	 * @return int
@@ -154,11 +220,29 @@ final class Duplicates implements Service {
 			)
 		);
 
+		$parents = array();
+		$object  = get_taxonomy( $taxonomy );
+		if ( $object && ! empty( $object->hierarchical ) ) {
+			$found   = get_terms(
+				array(
+					'taxonomy'   => $taxonomy,
+					'hide_empty' => false,
+					'number'     => self::scan_limit(),
+					'orderby'    => 'term_id',
+					'fields'     => 'id=>parent',
+				)
+			);
+			$parents = is_array( $found ) ? $found : array();
+		}
+
 		foreach ( is_array( $terms ) ? $terms : array() as $term_id => $name ) {
 			$key = self::key( (string) $name );
-			if ( '' !== $key ) {
-				$index[ $key ][] = (int) $term_id;
+			if ( '' === $key ) {
+				continue;
 			}
+
+			$scope = self::scope( (int) $term_id, $taxonomy, (int) ( $parents[ $term_id ] ?? 0 ) );
+			$index[ '' === $scope ? $key : $key . self::SCOPE_SEPARATOR . $scope ][] = (int) $term_id;
 		}
 
 		set_transient( self::INDEX_PREFIX . $taxonomy, $index, HOUR_IN_SECONDS );
@@ -300,13 +384,13 @@ final class Duplicates implements Service {
 	 */
 	public static function guard_enabled( string $taxonomy ): bool {
 		$object = get_taxonomy( $taxonomy );
-		$on     = '1' === (string) get_option( self::GUARD_OPTION, '0' ) && $object && empty( $object->hierarchical );
+		$on     = '1' === (string) get_option( self::GUARD_OPTION, '0' ) && $object && empty( $object->hierarchical ) && ! self::translated( $taxonomy );
 
 		/**
 		 * Filters whether a new term that nearly repeats an existing one is turned away.
 		 *
 		 * Off until switched on under Tools > Category & Tag Trash > Duplicates. Hierarchical
-		 * taxonomies are left alone by default, because the same name can sit under two parents.
+		 * taxonomies and taxonomies Polylang translates are left alone by default, because the same name can sit under two parents or in two languages.
 		 *
 		 * @param bool   $on       Whether the guard applies.
 		 * @param string $taxonomy Taxonomy name.
@@ -334,7 +418,12 @@ final class Duplicates implements Service {
 			return null;
 		}
 
-		$ids = $this->index( $taxonomy )[ $key ] ?? array();
+		$ids = array();
+		foreach ( $this->index( $taxonomy ) as $indexed => $members ) {
+			if ( $indexed === $key || 0 === strpos( (string) $indexed, $key . self::SCOPE_SEPARATOR ) ) {
+				$ids = array_merge( $ids, $members );
+			}
+		}
 		foreach ( $ids as $term_id ) {
 			$term = get_term( (int) $term_id, $taxonomy );
 			if ( $term instanceof \WP_Term ) {
