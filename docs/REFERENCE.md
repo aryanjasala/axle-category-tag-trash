@@ -56,7 +56,7 @@
 | `axle_category_tag_trash_cleanup_limit` | filter | `( int $limit )`. Terms one clean-up run deletes. Default 500, at least 1 |
 | `axle_category_tag_trash_cleanup_max_posts` | filter | `( int $max )`. Highest post count the clean-up accepts as unused. Default 1 |
 | `axle_category_tag_trash_cleanup_scan_limit` | filter | `( int $limit )`. Candidate terms one clean-up looks at. Default 20000 |
-| `axle_category_tag_trash_cleanup_keep` | filter | `( array $kept, string $taxonomy )`. Term IDs (as keys) the clean-up keeps even though they are unused. Menu links and redirect targets are in it already |
+| `axle_category_tag_trash_cleanup_keep` | filter | `( array $kept, string $taxonomy )`. Term IDs (as keys) the clean-up keeps even though they are unused. Menu links, redirect targets and terms that Query Loops, Latest Posts blocks and navigation links use are in it already |
 | `axle_category_tag_trash_cleanup_term` | filter | `( bool $clean, WP_Term $term )`. Whether one unused term is cleaned up |
 | `axle_category_tag_trash_before_cleanup` | action | `( string $taxonomy, int[] $term_ids )`. A clean-up is about to delete these terms |
 | `axle_category_tag_trash_cleaned` | action | `( string $taxonomy, int[] $items )`. A clean-up finished. Restore the trash items to undo it |
