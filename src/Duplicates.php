@@ -107,30 +107,72 @@ final class Duplicates implements Service {
 	}
 
 	/**
-	 * The language of a term, from Polylang, or an empty string.
+	 * The language of a term, from Polylang or WPML, or an empty string.
 	 *
 	 * @param int    $term_id  Term ID.
 	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $tt_id    Term taxonomy ID, when already known.
 	 * @return string
 	 */
-	private static function language( int $term_id, string $taxonomy ): string {
-		if ( ! self::translated( $taxonomy ) || ! function_exists( 'pll_get_term_language' ) ) {
+	private static function language( int $term_id, string $taxonomy, int $tt_id = 0 ): string {
+		if ( self::polylang_translates( $taxonomy ) && function_exists( 'pll_get_term_language' ) ) {
+			$language = pll_get_term_language( $term_id, 'slug' );
+
+			return is_string( $language ) ? $language : '';
+		}
+
+		if ( ! self::wpml_translates( $taxonomy ) ) {
 			return '';
 		}
 
-		$language = pll_get_term_language( $term_id, 'slug' );
+		if ( ! $tt_id ) {
+			$term  = get_term( $term_id, $taxonomy );
+			$tt_id = $term instanceof \WP_Term ? (int) $term->term_taxonomy_id : 0;
+		}
+
+		// https://wpml.org/wpml-hook/wpml_element_language_code/ (for terms, element_id is the term_taxonomy_id).
+		if ( ! $tt_id ) {
+			return '';
+		}
+
+		$args     = array(
+			'element_id'   => $tt_id,
+			'element_type' => $taxonomy,
+		);
+		$language = apply_filters( 'wpml_element_language_code', null, $args ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML's public hook.
 
 		return is_string( $language ) ? $language : '';
 	}
 
 	/**
-	 * Whether Polylang translates a taxonomy, so its terms in other languages are not duplicates.
+	 * Whether Polylang translates a taxonomy.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	private static function polylang_translates( string $taxonomy ): bool {
+		return function_exists( 'pll_is_translated_taxonomy' ) && pll_is_translated_taxonomy( $taxonomy );
+	}
+
+	/**
+	 * Whether WPML translates a taxonomy. Without WPML nothing answers the hook.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return bool
+	 */
+	private static function wpml_translates( string $taxonomy ): bool {
+		// https://wpml.org/wpml-hook/wpml_is_translated_taxonomy/.
+		return (bool) apply_filters( 'wpml_is_translated_taxonomy', null, $taxonomy ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML's public hook.
+	}
+
+	/**
+	 * Whether Polylang or WPML translates a taxonomy, so its terms in other languages are not duplicates.
 	 *
 	 * @param string $taxonomy Taxonomy name.
 	 * @return bool
 	 */
 	public static function translated( string $taxonomy ): bool {
-		return function_exists( 'pll_is_translated_taxonomy' ) && pll_is_translated_taxonomy( $taxonomy );
+		return self::polylang_translates( $taxonomy ) || self::wpml_translates( $taxonomy );
 	}
 
 	/**
@@ -141,15 +183,16 @@ final class Duplicates implements Service {
 	 * @param int    $term_id  Term ID.
 	 * @param string $taxonomy Taxonomy name.
 	 * @param int    $parent_id Parent term ID, 0 for a flat taxonomy.
+	 * @param int    $tt_id     Term taxonomy ID, when already known.
 	 * @return string Empty when nothing keeps them apart.
 	 */
-	public static function scope( int $term_id, string $taxonomy, int $parent_id ): string {
+	public static function scope( int $term_id, string $taxonomy, int $parent_id, int $tt_id = 0 ): string {
 		$scope = array();
 		if ( $parent_id > 0 ) {
 			$scope[] = 'p' . $parent_id;
 		}
 
-		$language = self::language( $term_id, $taxonomy );
+		$language = self::language( $term_id, $taxonomy, $tt_id );
 		if ( '' !== $language ) {
 			$scope[] = 'l' . $language;
 		}
@@ -158,7 +201,7 @@ final class Duplicates implements Service {
 		 * Filters what keeps same-named terms apart when looking for duplicates.
 		 *
 		 * Terms with the same key and the same scope are one group. Default: the parent and, with
-		 * Polylang, the language. Return another string, for example a WPML language code.
+		 * Polylang or WPML, the language. Return another string for another translation plugin.
 		 *
 		 * @param string $scope    Parent and language, joined.
 		 * @param int    $term_id  Term ID.
@@ -235,13 +278,29 @@ final class Duplicates implements Service {
 			$parents = is_array( $found ) ? $found : array();
 		}
 
+		// WPML knows a term's language by its term_taxonomy_id: read them all at once.
+		$tt_ids = array();
+		if ( self::wpml_translates( $taxonomy ) ) {
+			$found = get_terms(
+				array(
+					'taxonomy'   => $taxonomy,
+					'hide_empty' => false,
+					'number'     => self::scan_limit(),
+					'orderby'    => 'term_id',
+				)
+			);
+			foreach ( is_array( $found ) ? $found : array() as $term ) {
+				$tt_ids[ (int) $term->term_id ] = (int) $term->term_taxonomy_id;
+			}
+		}
+
 		foreach ( is_array( $terms ) ? $terms : array() as $term_id => $name ) {
 			$key = self::key( (string) $name );
 			if ( '' === $key ) {
 				continue;
 			}
 
-			$scope = self::scope( (int) $term_id, $taxonomy, (int) ( $parents[ $term_id ] ?? 0 ) );
+			$scope = self::scope( (int) $term_id, $taxonomy, (int) ( $parents[ $term_id ] ?? 0 ), $tt_ids[ (int) $term_id ] ?? 0 );
 			$index[ '' === $scope ? $key : $key . self::SCOPE_SEPARATOR . $scope ][] = (int) $term_id;
 		}
 
@@ -394,7 +453,7 @@ final class Duplicates implements Service {
 		 * Filters whether a new term that nearly repeats an existing one is turned away.
 		 *
 		 * Off until switched on under Tools > Category & Tag Trash > Duplicates. Hierarchical
-		 * taxonomies and taxonomies Polylang translates are left alone by default, because the same name can sit under two parents or in two languages.
+		 * taxonomies and taxonomies Polylang or WPML translates are left alone by default, because the same name can sit under two parents or in two languages.
 		 *
 		 * @param bool   $on       Whether the guard applies.
 		 * @param string $taxonomy Taxonomy name.
