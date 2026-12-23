@@ -112,7 +112,7 @@ wp axle-category-tag-trash redirects list [--taxonomy=<taxonomy>] [--format=tabl
 wp axle-category-tag-trash redirects remove <old-path>...
 wp axle-category-tag-trash old-addresses [--min=<visits>] [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
 wp axle-category-tag-trash redirect-old <id> (--term=<term-id> | --address=<address>)
-wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--dry-run]
+wp axle-category-tag-trash cleanup [--taxonomy=<taxonomy>] [--max-posts=0|1] [--dry-run] [--yes]
 wp axle-category-tag-trash duplicates [--taxonomy=<taxonomy>] [--merge] [--format=table|csv|json|count]
 wp axle-category-tag-trash move <term>... --from=<taxonomy> --to=<taxonomy> [--dry-run]
 wp axle-category-tag-trash move-undo <id>
