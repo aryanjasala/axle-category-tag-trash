@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Merger;
+use AryanX\Axle\CategoryTagTrash\References;
 use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Restorer;
 use AryanX\Axle\CategoryTagTrash\Service;
@@ -246,6 +247,7 @@ final class TermScreen implements Service {
 				'kept' => (bool) $item_id,
 				'item' => $item_id,
 				'undo' => $item_id && Access::can( $taxonomy, Access::RESTORE ),
+				'note' => $item_id ? implode( ' ', References::take_delete_notes( $taxonomy . ':' . $term_id ) ) : '',
 			)
 		);
 	}
@@ -296,6 +298,10 @@ final class TermScreen implements Service {
 
 		// Term IDs set by our own redirect after Undo; any notes wait in a per-user transient.
 		TrashPage::print_restored_notice( Request::ids( 'actt_restored' ), Messages::take()['notes'] );
+
+		foreach ( References::take_delete_notes() as $note ) {
+			printf( '<div class="notice notice-info is-dismissible"><p>%s</p></div>', esc_html( $note ) );
+		}
 
 		// Terms of a taxonomy that is gone (a WooCommerce attribute deleted with all its
 		// terms) cannot be restored, so they are not offered.
