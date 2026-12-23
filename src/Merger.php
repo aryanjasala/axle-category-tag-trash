@@ -383,6 +383,41 @@ final class Merger implements Service {
 	}
 
 	/**
+	 * Gives a term another parent and leaves its description as it is stored.
+	 *
+	 * Core saves the description again through the description filters on every update.
+	 * Where HTML in descriptions is allowed only for some people, a run from WP-Cron
+	 * or WP-CLI has nobody signed in and strips it.
+	 *
+	 * @param int    $term_id  Term.
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int    $parent_id New parent.
+	 * @return array<string, mixed>|\WP_Error What wp_update_term() returns.
+	 */
+	public static function reparent( int $term_id, string $taxonomy, int $parent_id ) {
+		$term = get_term( $term_id, $taxonomy );
+		$keep = null;
+
+		if ( $term instanceof \WP_Term ) {
+			$description = (string) $term->description;
+			$keep        = static function () use ( $description, &$keep ): string {
+				// Once: a term saved by a later hook has a description of its own.
+				remove_filter( 'pre_term_description', $keep, PHP_INT_MAX );
+				return wp_slash( $description );
+			};
+			add_filter( 'pre_term_description', $keep, PHP_INT_MAX );
+		}
+
+		try {
+			return wp_update_term( $term_id, $taxonomy, array( 'parent' => $parent_id ) );
+		} finally {
+			if ( $keep ) {
+				remove_filter( 'pre_term_description', $keep, PHP_INT_MAX );
+			}
+		}
+	}
+
+	/**
 	 * Saves a new job.
 	 *
 	 * @param \WP_Term $source   Source term.
@@ -608,7 +643,7 @@ final class Merger implements Service {
 			);
 			foreach ( is_wp_error( $child_ids ) ? array() : array_map( 'intval', $child_ids ) as $child_id ) {
 				$new_parent = $this->new_parent( $child_id, $source, $target );
-				$updated    = wp_update_term( $child_id, $taxonomy, array( 'parent' => $new_parent ) );
+				$updated    = self::reparent( $child_id, $taxonomy, $new_parent );
 				if ( is_wp_error( $updated ) ) {
 					$child   = get_term( $child_id, $taxonomy );
 					$notes[] = sprintf(
