@@ -370,11 +370,12 @@ final class TrashPage implements Service {
 	 */
 	private function render_tabs( string $current ): void {
 		$tabs = array(
-			'trash'      => array( __( 'Trash', 'axle-category-tag-trash' ), admin_url( 'tools.php?page=' . self::SLUG ) ),
-			'redirects'  => array( __( 'Redirects', 'axle-category-tag-trash' ), RedirectsTab::url() ),
-			'cleanup'    => array( __( 'Clean up', 'axle-category-tag-trash' ), ToolsTabs::url( 'cleanup' ) ),
-			'duplicates' => array( __( 'Duplicates', 'axle-category-tag-trash' ), ToolsTabs::url( 'duplicates' ) ),
-			'move'       => array( __( 'Move', 'axle-category-tag-trash' ), ToolsTabs::url( 'move' ) ),
+			'trash'       => array( __( 'Trash', 'axle-category-tag-trash' ), admin_url( 'tools.php?page=' . self::SLUG ) ),
+			'redirects'   => array( __( 'Redirects', 'axle-category-tag-trash' ), RedirectsTab::url() ),
+			'cleanup'     => array( __( 'Clean up', 'axle-category-tag-trash' ), ToolsTabs::url( 'cleanup' ) ),
+			'duplicates'  => array( __( 'Duplicates', 'axle-category-tag-trash' ), ToolsTabs::url( 'duplicates' ) ),
+			'move'        => array( __( 'Move', 'axle-category-tag-trash' ), ToolsTabs::url( 'move' ) ),
+			'checkpoints' => array( __( 'Checkpoints', 'axle-category-tag-trash' ), ToolsTabs::url( 'checkpoints' ) ),
 		);
 
 		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'Sections', 'axle-category-tag-trash' ) . '">';
@@ -1274,6 +1275,9 @@ final class TrashPage implements Service {
 			case 'dup_guard':
 			case 'move':
 			case 'move_undo':
+			case 'checkpoint_save':
+			case 'checkpoint_restore':
+			case 'checkpoint_delete':
 				$this->tools->handle( $task, $items );
 				break;
 

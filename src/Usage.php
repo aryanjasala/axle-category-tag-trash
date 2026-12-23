@@ -37,7 +37,7 @@ final class Usage {
 	 * Post types the content pass leaves out: they hold nothing a visitor sees,
 	 * or the site pass reads them.
 	 */
-	private const SKIP_TYPES = array( 'revision', 'nav_menu_item', 'attachment', Trash::POST_TYPE, 'customize_changeset', 'oembed_cache', 'user_request', 'wp_global_styles', 'wp_font_family', 'wp_font_face', 'wp_template', 'wp_template_part', 'wp_block', 'wp_navigation' );
+	private const SKIP_TYPES = array( 'revision', 'nav_menu_item', 'attachment', Trash::POST_TYPE, Checkpoints::POST_TYPE, 'customize_changeset', 'oembed_cache', 'user_request', 'wp_global_styles', 'wp_font_family', 'wp_font_face', 'wp_template', 'wp_template_part', 'wp_block', 'wp_navigation' );
 
 	/**
 	 * Block comments that can point at a term, as they start in post content.

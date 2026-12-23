@@ -8,6 +8,7 @@
 namespace AryanX\Axle\CategoryTagTrash\Cli;
 
 use AryanX\Axle\CategoryTagTrash\Access;
+use AryanX\Axle\CategoryTagTrash\Checkpoints;
 use AryanX\Axle\CategoryTagTrash\Cleanup;
 use AryanX\Axle\CategoryTagTrash\Duplicates;
 use AryanX\Axle\CategoryTagTrash\Merger;
@@ -82,6 +83,13 @@ final class Command {
 	private Duplicates $duplicates;
 
 	/**
+	 * Checkpoints of a taxonomy.
+	 *
+	 * @var Checkpoints
+	 */
+	private Checkpoints $checkpoints;
+
+	/**
 	 * Moving terms between taxonomies.
 	 *
 	 * @var Mover
@@ -100,8 +108,10 @@ final class Command {
 	 * @param Cleanup      $cleanup       Clean-up of unused terms.
 	 * @param Duplicates   $duplicates    Near-duplicate terms.
 	 * @param Mover        $mover         Moving terms between taxonomies.
+	 * @param Checkpoints  $checkpoints   Checkpoints of a taxonomy.
 	 */
-	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, Cleanup $cleanup, Duplicates $duplicates, Mover $mover ) {
+	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, Cleanup $cleanup, Duplicates $duplicates, Mover $mover, Checkpoints $checkpoints ) {
+		$this->checkpoints   = $checkpoints;
 		$this->cleanup       = $cleanup;
 		$this->duplicates    = $duplicates;
 		$this->mover         = $mover;
@@ -755,5 +765,110 @@ final class Command {
 		}
 
 		\WP_CLI\Utils\format_items( $format, $rows, array( 'old', 'new', 'taxonomy', 'kind', 'hits', 'created' ) );
+	}
+
+	/**
+	 * Saves, compares and goes back to checkpoints of a taxonomy.
+	 *
+	 * A checkpoint holds the terms of a taxonomy (names, slugs, parents) and which posts have which. Going
+	 * back restores deleted terms, names, slugs and parents, and fixes the posts of each term. Terms and
+	 * posts made since are left alone, and a checkpoint of now is taken first so going back can be undone.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : list, create, diff, restore or delete.
+	 *
+	 * [<id>]
+	 * : Checkpoint ID, for diff, restore and delete.
+	 *
+	 * [--taxonomy=<taxonomy>]
+	 * : Taxonomy for list and create. Default category.
+	 *
+	 * [--label=<label>]
+	 * : Name of the new checkpoint.
+	 *
+	 * [--yes]
+	 * : Skip the confirmation before going back.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-category-tag-trash checkpoint create --taxonomy=category --label="Before the import"
+	 *     wp axle-category-tag-trash checkpoint diff 42
+	 *     wp axle-category-tag-trash checkpoint restore 42 --yes
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function checkpoint( array $args, array $assoc_args ): void {
+		$action   = (string) array_shift( $args );
+		$id       = (int) ( $args[0] ?? 0 );
+		$taxonomy = Access::taxonomy_name( $assoc_args['taxonomy'] ?? 'category' );
+
+		if ( 'list' === $action ) {
+			$rows = array();
+			foreach ( $this->checkpoints->all( $taxonomy ) as $one ) {
+				$rows[] = array(
+					'id'       => $one['id'],
+					'title'    => $one['title'],
+					'taxonomy' => $one['taxonomy'],
+					'terms'    => $one['terms'],
+					'links'    => $one['links'],
+					'taken'    => gmdate( 'Y-m-d H:i', $one['time'] ),
+					'auto'     => $one['auto'] ? 'yes' : 'no',
+				);
+			}
+			\WP_CLI\Utils\format_items( 'table', $rows, array( 'id', 'title', 'taxonomy', 'terms', 'links', 'taken', 'auto' ) );
+			return;
+		}
+
+		if ( 'create' === $action ) {
+			$made = $this->checkpoints->take( $taxonomy, (string) ( $assoc_args['label'] ?? '' ) );
+			if ( is_wp_error( $made ) ) {
+				\WP_CLI::error( $made->get_error_message() );
+			}
+			\WP_CLI::success( sprintf( 'Checkpoint %d saved.', $made ) );
+			return;
+		}
+
+		if ( 'delete' === $action ) {
+			if ( ! $this->checkpoints->delete( $id ) ) {
+				\WP_CLI::error( 'No such checkpoint.' );
+			}
+			\WP_CLI::success( sprintf( 'Checkpoint %d deleted.', $id ) );
+			return;
+		}
+
+		if ( 'diff' === $action || 'restore' === $action ) {
+			$diff = $this->checkpoints->diff( $id );
+			if ( is_wp_error( $diff ) ) {
+				\WP_CLI::error( $diff->get_error_message() );
+			}
+
+			$gain = 0;
+			$lose = 0;
+			foreach ( $diff['links'] as $links ) {
+				$gain += $links['gain'];
+				$lose += $links['lose'];
+			}
+			\WP_CLI::line( sprintf( '%d deleted terms, %d changed, %d made since. %d posts would get a term back, %d would lose one.', count( $diff['deleted'] ), count( $diff['changed'] ), count( $diff['added'] ), $gain, $lose ) );
+			if ( 'diff' === $action ) {
+				return;
+			}
+
+			\WP_CLI::confirm( 'Go back to this checkpoint?', $assoc_args );
+			$result = $this->checkpoints->restore( $id, true );
+			if ( is_wp_error( $result ) ) {
+				\WP_CLI::error( $result->get_error_message() );
+			}
+			\WP_CLI::success( sprintf( '%d terms restored, %d updated, %d post links added, %d removed.', $result['recreated'], $result['updated'], $result['gained'], $result['lost'] ) );
+			foreach ( $result['notes'] as $note ) {
+				\WP_CLI::line( '  ' . $note );
+			}
+			\WP_CLI::line( '  Undo: wp axle-category-tag-trash checkpoint restore ' . $result['safety'] );
+			return;
+		}
+
+		\WP_CLI::error( 'Use list, create, diff, restore or delete.' );
 	}
 }
