@@ -340,7 +340,7 @@ final class Checkpoints implements Service {
 			array(
 				'post_type'   => self::POST_TYPE,
 				'post_status' => 'publish',
-				'post_title'  => '' !== $label ? $label : __( 'Checkpoint', 'axle-category-tag-trash' ),
+				'post_title'  => wp_slash( '' !== $label ? $label : __( 'Checkpoint', 'axle-category-tag-trash' ) ),
 				'post_author' => get_current_user_id(),
 			),
 			true
