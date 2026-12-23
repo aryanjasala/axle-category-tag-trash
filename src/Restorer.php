@@ -800,7 +800,7 @@ final class Restorer implements Service {
 		foreach ( (array) ( $merge['reparented'] ?? array() ) as $move ) {
 			$child = get_term( (int) $move['id'], $snapshot->taxonomy );
 			if ( $child instanceof \WP_Term && (int) $child->parent === (int) $move['to'] ) {
-				wp_update_term( (int) $move['id'], $snapshot->taxonomy, array( 'parent' => $term_id ) );
+				Merger::reparent( (int) $move['id'], $snapshot->taxonomy, $term_id );
 			}
 		}
 
@@ -925,7 +925,7 @@ final class Restorer implements Service {
 		foreach ( $snapshot->children as $child_id ) {
 			$child = get_term( (int) $child_id, $snapshot->taxonomy );
 			if ( $child instanceof \WP_Term && (int) $child->parent === $moved_to && (int) $child->term_id !== $term_id ) {
-				wp_update_term( (int) $child_id, $snapshot->taxonomy, array( 'parent' => $term_id ) );
+				Merger::reparent( (int) $child_id, $snapshot->taxonomy, $term_id );
 			}
 		}
 	}
@@ -954,7 +954,7 @@ final class Restorer implements Service {
 			delete_term_meta( (int) $child_id, self::WAITING_META );
 			// Left alone if someone gave it another parent in the meantime.
 			if ( 0 === (int) $parent && (int) $child_id !== $term_id ) {
-				wp_update_term( (int) $child_id, $snapshot->taxonomy, array( 'parent' => $term_id ) );
+				Merger::reparent( (int) $child_id, $snapshot->taxonomy, $term_id );
 			}
 		}
 	}
