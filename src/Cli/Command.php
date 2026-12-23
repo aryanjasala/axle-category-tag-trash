@@ -449,6 +449,9 @@ final class Command {
 		}
 
 		\WP_CLI::success( sprintf( '%d terms moved from %s to %s.', count( $result['moved'] ), $from, $to ) );
+		foreach ( $result['notes'] as $note ) {
+			\WP_CLI::line( '  ' . $note );
+		}
 		if ( $result['id'] ) {
 			\WP_CLI::line( '  Undo: wp axle-category-tag-trash move-undo ' . $result['id'] );
 		}

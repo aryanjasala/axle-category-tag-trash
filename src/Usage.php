@@ -136,6 +136,29 @@ final class Usage {
 	}
 
 	/**
+	 * The templates, patterns, navigation menus and content that may hold blocks or links that point at the terms.
+	 *
+	 * The same bounded set find() reads: the newest posts and the site's templates that mention a block or an address.
+	 *
+	 * @param \WP_Term[] $terms Terms of one taxonomy.
+	 * @return object[] Rows with ID, post_type, post_title and post_content.
+	 */
+	public function content_rows( array $terms ): array {
+		$paths = array();
+		foreach ( $terms as $term ) {
+			$paths[] = self::address( $term );
+		}
+		$paths = array_filter( $paths );
+
+		/** This filter is documented in src/Usage.php */
+		$site = $this->candidates( true, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_templates_checked', 500 ) ), $paths );
+		/** This filter is documented in src/Usage.php */
+		$content = $this->candidates( false, max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_posts_checked', 2000 ) ), $paths );
+
+		return array_merge( $site, $content );
+	}
+
+	/**
 	 * Places that use each term, for a list longer than one check covers.
 	 *
 	 * Runs find() on slices of the size the usage_terms_checked filter allows, so no selected term goes unchecked.

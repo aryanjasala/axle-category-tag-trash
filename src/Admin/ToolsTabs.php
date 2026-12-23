@@ -11,6 +11,7 @@ use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Cleanup;
 use AryanX\Axle\CategoryTagTrash\Duplicates;
 use AryanX\Axle\CategoryTagTrash\Mover;
+use AryanX\Axle\CategoryTagTrash\References;
 use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Usage;
 
@@ -650,9 +651,22 @@ final class ToolsTabs {
 
 		$follow = array( Usage::MENU );
 		$stop   = array( Usage::QUERY, Usage::QUERY_EXCEPT, Usage::LATEST_POSTS, Usage::NAVIGATION );
+		if ( References::enabled() ) {
+			// Query Loops and navigation links are rewritten; a Latest Posts block cannot follow a category out of its taxonomy.
+			$follow = array( Usage::MENU, Usage::QUERY, Usage::QUERY_EXCEPT, Usage::NAVIGATION );
+			$stop   = array( Usage::LATEST_POSTS );
+		}
 		?>
 		<h3><?php esc_html_e( 'What points at these terms', 'axle-category-tag-trash' ); ?></h3>
-		<p class="description"><?php esc_html_e( 'Menu links follow the term to its new taxonomy. Query Loops, Latest Posts blocks and navigation links name the old taxonomy: after the move they stop matching until you pick the term again in the editor.', 'axle-category-tag-trash' ); ?></p>
+		<p class="description">
+			<?php
+			echo esc_html(
+				References::enabled()
+					? __( 'Menu links, Query Loops and navigation links follow the term to its new taxonomy, and Undo puts them back. A Latest Posts block still names the old category: pick the new one in the editor.', 'axle-category-tag-trash' )
+					: __( 'Menu links follow the term to its new taxonomy. Query Loops, Latest Posts blocks and navigation links name the old taxonomy: after the move they stop matching until you pick the term again in the editor.', 'axle-category-tag-trash' )
+			);
+			?>
+			</p>
 		<ul>
 			<?php foreach ( $terms as $term ) : ?>
 				<?php foreach ( $used[ (int) $term->term_id ] ?? array() as $item ) : ?>

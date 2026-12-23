@@ -219,6 +219,7 @@ final class Plugin {
 			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
 			new Polylang(),
+			new References( new Usage() ),
 		);
 
 		foreach ( $services as $service ) {

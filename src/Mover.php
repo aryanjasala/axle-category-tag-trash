@@ -394,6 +394,14 @@ final class Mover {
 		 */
 		do_action( 'axle_category_tag_trash_moved', $id, $from, $to, $result['moved'] );
 
+		/**
+		 * Filters the notes shown after a move.
+		 *
+		 * @param string[] $notes Notes so far.
+		 * @param string   $id    Move ID.
+		 */
+		$result['notes'] = array_values( (array) apply_filters( 'axle_category_tag_trash_move_notes', $result['notes'], $id ) );
+
 		return $result;
 	}
 
