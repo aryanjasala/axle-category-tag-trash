@@ -1,6 +1,6 @@
 === Axle Category & Tag Trash ===
 Contributors: aryanjasala
-Tags: trash, categories, tags, undo, restore
+Tags: categories, tags, trash, merge tags, redirect
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
@@ -8,7 +8,7 @@ Stable tag: 3.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A trash for categories, tags and custom terms. Restore a deleted term with its posts, child terms and menu links.
+Deleted the wrong category or tag? Restore it with its posts, child terms and menu links. Merge and redirect terms too.
 
 == Description ==
 
@@ -79,6 +79,30 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for running WordPress sites safely.
 
 == Frequently Asked Questions ==
+
+= I deleted a category by mistake and my posts moved to Uncategorized. Can I undo it? =
+
+Only if this plugin was active when you deleted it. It then keeps the term for 30 days by default, after which it is deleted for good, and restores it with its ID and the posts that still exist. It cannot bring back a term deleted before it was installed; for that you need a database backup.
+
+= Is there a trash bin for categories in WordPress? =
+
+Not in WordPress itself. With this plugin, deleted categories, tags and terms of custom taxonomies with an admin screen go to Tools > Category & Tag Trash, and Undo appears right after you delete on the term screens.
+
+= How do I merge duplicate tags or categories? =
+
+Choose "Merge into..." on the term, pick the one to keep and read the preview. Posts move to the term you kept and the old one goes to the trash, so "Undo merge" can reverse it while it is still there. No database work.
+
+= What if two tags differ only in capital letters? =
+
+The Duplicates tab groups terms under the same parent that differ only in capitals, accents, spaces, punctuation or a plural s. Pick the one to keep and merge the groups you check.
+
+= Is it safe to merge tags? I do not want to lose them. =
+
+Choosing "Merge into..." shows a preview first. The merged term goes to the trash, where it is kept for 30 days by default, so you can undo while it is there. You can also save a checkpoint of the taxonomy before a big clean-up.
+
+= Why do my posts have no categories after I restored the database? =
+
+This plugin is not a backup and cannot repair a database that lost its term tables. It covers terms deleted while it is active. Checkpoints record which posts have which term, but they are stored in the same database. Deleting the plugin also deletes its trash.
 
 = Does moving a tag to a category keep its posts and its address? =
 
