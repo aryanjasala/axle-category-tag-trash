@@ -85,6 +85,11 @@
 	clear: both;
 }
 
+/* The red of core is too light for text on the grey rows of a table. */
+.actt-page .axle-card .button-link-delete {
+	color: #b32d2e;
+}
+
 /* Merge screen. */
 
 .actt-sources,
