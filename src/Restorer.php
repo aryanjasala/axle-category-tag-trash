@@ -986,22 +986,25 @@ final class Restorer implements Service {
 				continue;
 			}
 
+			// Core unslashes what it is given, so a backslash in a label needs slashing to survive.
 			$item_id = wp_update_nav_menu_item(
 				$link['menu_id'],
 				0,
-				array(
-					'menu-item-object-id'   => $term_id,
-					'menu-item-object'      => $snapshot->taxonomy,
-					'menu-item-type'        => 'taxonomy',
-					'menu-item-title'       => $link['title'],
-					'menu-item-attr-title'  => $link['attr_title'],
-					'menu-item-description' => $link['description'],
-					'menu-item-target'      => $link['target'],
-					'menu-item-classes'     => implode( ' ', $link['classes'] ),
-					'menu-item-xfn'         => $link['xfn'],
-					'menu-item-position'    => $link['position'],
-					'menu-item-parent-id'   => $link['parent_id'] && get_post( $link['parent_id'] ) ? $link['parent_id'] : 0,
-					'menu-item-status'      => 'publish',
+				wp_slash(
+					array(
+						'menu-item-object-id'   => $term_id,
+						'menu-item-object'      => $snapshot->taxonomy,
+						'menu-item-type'        => 'taxonomy',
+						'menu-item-title'       => $link['title'],
+						'menu-item-attr-title'  => $link['attr_title'],
+						'menu-item-description' => $link['description'],
+						'menu-item-target'      => $link['target'],
+						'menu-item-classes'     => implode( ' ', $link['classes'] ),
+						'menu-item-xfn'         => $link['xfn'],
+						'menu-item-position'    => $link['position'],
+						'menu-item-parent-id'   => $link['parent_id'] && get_post( $link['parent_id'] ) ? $link['parent_id'] : 0,
+						'menu-item-status'      => 'publish',
+					)
 				)
 			);
 
