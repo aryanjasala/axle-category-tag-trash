@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Redirects;
+use AryanX\Axle\CategoryTagTrash\References;
 use AryanX\Axle\CategoryTagTrash\Service;
 use AryanX\Axle\CategoryTagTrash\Trash;
 use AryanX\Axle\CategoryTagTrash\Usage;
@@ -128,6 +129,7 @@ final class DeleteCheck implements Service {
 					'undoMany'     => __( 'They go to the trash. Undo, or a restore later, brings them back with the same IDs, and these work again.', 'axle-category-tag-trash' ),
 					'redirectOne'  => __( 'Send its address to', 'axle-category-tag-trash' ),
 					'redirectMany' => __( 'Send their addresses to', 'axle-category-tag-trash' ),
+					'follows'      => References::enabled() ? __( 'Query Loops, Latest Posts blocks and navigation links that use it will then use the term you pick. Undo puts them back.', 'axle-category-tag-trash' ) : '',
 					'noRedirect'   => __( 'Do nothing, the old address shows a 404', 'axle-category-tag-trash' ),
 					'deleteOne'    => __( 'Delete', 'axle-category-tag-trash' ),
 					'deleteMany'   => __( 'Delete selected terms', 'axle-category-tag-trash' ),

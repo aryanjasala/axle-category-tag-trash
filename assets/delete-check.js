@@ -90,6 +90,9 @@
 					$select
 				)
 			);
+			if ( settings.i18n.follows ) {
+				$box.append( el( 'p', { class: 'description' }, settings.i18n.follows ) );
+			}
 		}
 
 		var $yes = el( 'button', { type: 'button', class: 'button button-primary' }, single ? settings.i18n.deleteOne : settings.i18n.deleteMany );

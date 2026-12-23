@@ -38,9 +38,9 @@
 		wp.a11y.speak( $notice.text() );
 	}
 
-	function showNotice( itemId, name, canUndo ) {
+	function showNotice( itemId, name, canUndo, note ) {
 		var $notice = $( '<div class="notice notice-success is-dismissible axle-category-tag-trash-undo"><p></p></div>' );
-		var $text = $( '<span></span>' ).text( format( settings.i18n.moved, name ) + ' ' );
+		var $text = $( '<span></span>' ).text( format( settings.i18n.moved, name ) + ' ' + ( note ? note + ' ' : '' ) );
 		// Looks like core's Undo link; a button, because it restores over Ajax.
 		var $button = $( '<button type="button" class="button-link"></button>' ).text( settings.i18n.undo );
 
@@ -103,7 +103,7 @@
 				showGone( name );
 				return;
 			}
-			showNotice( response.data.item, name, response.data.undo );
+			showNotice( response.data.item, name, response.data.undo, response.data.note );
 			bumpTrashCount();
 		} );
 	} );

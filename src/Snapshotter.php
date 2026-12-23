@@ -85,6 +85,15 @@ final class Snapshotter implements Service {
 	}
 
 	/**
+	 * Whether the current delete is part of a merge.
+	 *
+	 * @return bool
+	 */
+	public static function is_quiet(): bool {
+		return self::$quiet;
+	}
+
+	/**
 	 * Name of the per-user transient that lists terms to offer an Undo for.
 	 *
 	 * @param int $user_id User ID.
