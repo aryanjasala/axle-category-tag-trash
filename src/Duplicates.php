@@ -345,6 +345,10 @@ final class Duplicates implements Service {
 			'running' => 0,
 		);
 
+		if ( ! $now ) {
+			$this->merger->share_request_budget();
+		}
+
 		foreach ( array_unique( array_map( 'intval', $sources ) ) as $source_id ) {
 			if ( $source_id === $target ) {
 				continue;

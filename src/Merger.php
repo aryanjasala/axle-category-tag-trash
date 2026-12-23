@@ -49,6 +49,13 @@ final class Merger implements Service {
 	private Trash $trash;
 
 	/**
+	 * Objects the merges of this request may still move, or null for no shared limit.
+	 *
+	 * @var int|null
+	 */
+	private ?int $request_budget = null;
+
+	/**
 	 * Sets up merging.
 	 *
 	 * @param Trash $trash Trashed terms.
@@ -273,6 +280,26 @@ final class Merger implements Service {
 	}
 
 	/**
+	 * Makes the merges of the rest of this request share one limit on the objects they move.
+	 *
+	 * Many merges in one request (a bulk merge, a group of duplicates) would otherwise each move a full batch. What
+	 * is left over once the limit is spent goes to WP-Cron, as for any merge that does not fit in a batch. The limit is
+	 * set once; later calls in the same request keep what is left.
+	 */
+	public function share_request_budget(): void {
+		if ( null !== $this->request_budget ) {
+			return;
+		}
+
+		/**
+		 * Filters how many objects all the merges of one request may move together, when several run in one request.
+		 *
+		 * @param int $objects Default: the merge batch size, 5000.
+		 */
+		$this->request_budget = max( 0, (int) apply_filters( 'axle_category_tag_trash_merge_request_budget', $this->batch_size() ) );
+	}
+
+	/**
 	 * Cron callback: moves the next batch of a running merge.
 	 *
 	 * @param int $job_id Merge job ID.
@@ -427,8 +454,11 @@ final class Merger implements Service {
 		}
 
 		$budget = $finish_now ? PHP_INT_MAX : $this->batch_size();
-		$spent  = 0;
-		$moved  = 0;
+		if ( ! $finish_now && null !== $this->request_budget ) {
+			$budget = min( $budget, $this->request_budget );
+		}
+		$spent = 0;
+		$moved = 0;
 
 		wp_defer_term_counting( true );
 		while ( $spent < $budget ) {
@@ -445,6 +475,10 @@ final class Merger implements Service {
 			$moved += $batch;
 		}
 		wp_defer_term_counting( false );
+
+		if ( null !== $this->request_budget ) {
+			$this->request_budget = max( 0, $this->request_budget - $moved );
+		}
 
 		$job['moved'] = (int) $job['moved'] + $moved;
 		update_post_meta( $job_id, self::JOB_KEY, wp_slash( $job ) );

@@ -30,6 +30,7 @@
 | `axle_category_tag_trash_can_merge` | filter | `( bool $allowed, WP_Term $source, WP_Term $target )`. Whether the user may merge this pair, after the taxonomy and per-term capability checks |
 | `axle_category_tag_trash_merge_children` | filter | `( string $policy, WP_Term $source, WP_Term $target )`. What happens to the source's child terms: `target` (default) moves them under the target, `parent` moves them up one level like a normal delete |
 | `axle_category_tag_trash_merge_batch_size` | filter | `( int $size )`. Posts a merge moves per request or cron run. Default 5000, at least 100 |
+| `axle_category_tag_trash_merge_request_budget` | filter | `( int $objects )`. Posts all the merges of one bulk merge or group merge move together in the request, before the rest goes to WP-Cron. Default is the batch size, 5000 |
 | `axle_category_tag_trash_merge_search_limit` | filter | `( int $limit, string $taxonomy )`. Terms listed as possible targets on the merge screen. Default 20, at most 100 |
 | `axle_category_tag_trash_merged_notice` | filter | `( string $message, int[] $item_ids, int $moved )`. Text of the notice after a merge |
 | `axle_category_tag_trash_before_merge` | action | `( WP_Term $source, WP_Term $target, string $children )`. A merge is about to start |
