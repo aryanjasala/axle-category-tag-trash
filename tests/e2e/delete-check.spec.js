@@ -1,5 +1,5 @@
 // Before a term is deleted: what still points at it, on the core term screens.
-const { test, expect, wp, wpEval, expectNoSeriousA11yViolations } = require( './utils' );
+const { test, expect, wp, wpEval, logInAs, expectNoSeriousA11yViolations } = require( './utils' );
 
 const CATEGORIES = '/wp-admin/edit-tags.php?taxonomy=category';
 const MU = 'ctt-e2e-sidebar';
@@ -186,5 +186,39 @@ test.describe( 'Before you delete: what still points at it', () => {
 		const tag = id( wp( 'term', 'create', 'post_tag', 'Lonely tag', '--porcelain' ) );
 		await page.goto( `/wp-admin/term.php?taxonomy=post_tag&tag_ID=${ tag }` );
 		await expect( page.locator( '.actt-usage-field' ) ).toContainText( 'Nothing found.' );
+	} );
+
+	test( 'a user who cannot read a draft is not shown its title', async ( { browser } ) => {
+		const password = 'checker-Pass-123!';
+		try {
+			wp( 'role', 'create', 'tag_checker', 'Tag checker' );
+		} catch ( error ) {
+			// Left over from an earlier run.
+		}
+		wp( 'cap', 'add', 'tag_checker', 'read' );
+		wp( 'cap', 'add', 'tag_checker', 'manage_categories' );
+		try {
+			wp( 'user', 'create', 'checker', 'checker@example.com', '--role=tag_checker', `--user_pass=${ password }` );
+		} catch ( error ) {
+			// Left over from an earlier run.
+		}
+
+		const cat = id( wp( 'term', 'create', 'category', 'Hidden draft category', '--porcelain' ) );
+		const loop = `<!-- wp:query {"queryId":1,"query":{"perPage":3,"postType":"post","taxQuery":{"category":[${ cat }]}}} --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->`;
+		wp( 'post', 'create', '--post_type=page', '--post_status=draft', '--post_title=Secret launch plan', `--post_content=${ loop }`, '--porcelain' );
+
+		const { context, page } = await logInAs( browser, 'checker', password );
+		await page.goto( `/wp-admin/term.php?taxonomy=category&tag_ID=${ cat }` );
+		const field = page.locator( '.actt-usage-field' );
+		await expect( field ).toContainText( 'Page you cannot open' );
+		await expect( field ).not.toContainText( 'Secret launch plan' );
+		await context.close();
+
+		try {
+			wp( 'user', 'delete', 'checker', '--yes' );
+			wp( 'role', 'delete', 'tag_checker' );
+		} catch ( error ) {
+			// Best effort.
+		}
 	} );
 } );
