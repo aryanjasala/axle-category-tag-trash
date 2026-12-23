@@ -83,6 +83,21 @@ final class UsageTest extends TestCase {
 		$this->assertSame( '', Usage::address( $this->term( 12 ) ) );
 	}
 
+	public function test_a_link_to_the_address_must_be_this_term_on_this_site(): void {
+		Functions\when( 'home_url' )->justReturn( 'https://example.test' );
+		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
+		$path = '/category/news/';
+
+		$this->assertTrue( Usage::content_links_to( '<a href="/category/news/">News</a>', $path ) );
+		$this->assertTrue( Usage::content_links_to( '<a href="https://example.test/category/news/">News</a>', $path ) );
+		$this->assertTrue( Usage::content_links_to( 'see https://example.test/category/news/?page=2 now', $path ) );
+		$this->assertFalse( Usage::content_links_to( '<a href="/category/news/politics/">Politics</a>', $path ) );
+		$this->assertFalse( Usage::content_links_to( '<a href="https://other-site.com/category/news/">News</a>', $path ) );
+		$this->assertFalse( Usage::content_links_to( '<a href="https://example.test.evil.com/category/news/">News</a>', $path ) );
+		$this->assertFalse( Usage::content_links_to( 'nothing here', $path ) );
+		$this->assertFalse( Usage::content_links_to( '/category/news/', '' ) );
+	}
+
 	public function test_every_kind_says_what_happens_and_the_text_can_be_changed(): void {
 		$effects = Usage::effects();
 
