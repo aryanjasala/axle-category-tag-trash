@@ -24,9 +24,9 @@ final class Snapshotter implements Service {
 	private const BATCH = Snapshot::CHUNK;
 
 	/**
-	 * Most menu links to one term that are captured.
+	 * Default for the most menu links to one term that are captured.
 	 */
-	private const MENU_LINKS = 100;
+	private const MENU_LINKS = 500;
 
 	/**
 	 * Trashed terms.
@@ -385,7 +385,7 @@ final class Snapshotter implements Service {
 			array(
 				'post_type'   => 'nav_menu_item',
 				'post_status' => 'any',
-				'numberposts' => self::MENU_LINKS,
+				'numberposts' => self::menu_link_limit(),
 				// Menu items keep their target in meta; there is no other index.
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 				'meta_query'  => array(
@@ -429,7 +429,7 @@ final class Snapshotter implements Service {
 						array(
 							'post_type'   => 'nav_menu_item',
 							'post_status' => 'any',
-							'numberposts' => self::MENU_LINKS,
+							'numberposts' => self::menu_link_limit(),
 							'fields'      => 'ids',
 							// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 							'meta_key'    => '_menu_item_menu_item_parent',
@@ -442,5 +442,21 @@ final class Snapshotter implements Service {
 		}
 
 		return $links;
+	}
+
+	/**
+	 * Most menu links to one term that a delete or a merge carries.
+	 *
+	 * Core removes every menu item of a deleted term, so a limit lower than the number of links loses the rest for good.
+	 *
+	 * @return int At least 1.
+	 */
+	public static function menu_link_limit(): int {
+		/**
+		 * Filters how many menu links of one term are saved when it is deleted or merged, and put back by a restore.
+		 *
+		 * @param int $limit Default 500.
+		 */
+		return max( 1, (int) apply_filters( 'axle_category_tag_trash_menu_links_limit', self::MENU_LINKS ) );
 	}
 }

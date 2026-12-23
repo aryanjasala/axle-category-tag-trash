@@ -68,6 +68,7 @@
 | `axle_category_tag_trash_duplicate_scope` | filter | `( string $scope, int $term_id, string $taxonomy )`. What keeps same-named terms apart in the Duplicates tab. Default: the parent term and, with Polylang, the language. Return another string for another translation plugin |
 | `axle_category_tag_trash_duplicates_merged` | action | `( string $taxonomy, int $target, int[] $items )`. A group of duplicates was merged |
 | `axle_category_tag_trash_can_move` | filter | `( bool $allowed, string $from, string $to )`. Whether the user may move terms between these taxonomies, after both taxonomies' capabilities |
+| `axle_category_tag_trash_menu_links_limit` | filter | `( int $limit )`. Menu links of one term that a delete or a merge saves, and a restore puts back. Default 500, at least 1 |
 | `axle_category_tag_trash_move_limit` | filter | `( int $limit )`. Terms one move handles. Default 200 |
 | `axle_category_tag_trash_move_menu_links` | filter | `( int $limit )`. Menu links of one moved term that are pointed at the new taxonomy. Default 500, at least 1 |
 | `axle_category_tag_trash_move_records` | filter | `( int $count )`. Past moves that can still be undone. Default 20 |
