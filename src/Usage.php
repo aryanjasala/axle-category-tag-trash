@@ -136,6 +136,32 @@ final class Usage {
 	}
 
 	/**
+	 * Places that use each term, for a list longer than one check covers.
+	 *
+	 * Runs find() on slices of the size the usage_terms_checked filter allows, so no selected term goes unchecked.
+	 *
+	 * @param \WP_Term[] $terms Terms of one taxonomy, about to be deleted.
+	 * @return array{terms: array<int, array<int, array{kind: string, place: string, url: string, effect: string}>>, checked: int, limited: bool}
+	 */
+	public function find_all( array $terms ): array {
+		/** This filter is documented in src/Usage.php */
+		$size   = max( 1, (int) apply_filters( 'axle_category_tag_trash_usage_terms_checked', 100 ) );
+		$result = array(
+			'terms'   => array(),
+			'checked' => 0,
+			'limited' => false,
+		);
+		foreach ( array_chunk( array_values( $terms ), $size ) as $slice ) {
+			$part              = $this->find( $slice );
+			$result['terms']   = $result['terms'] + $part['terms'];
+			$result['checked'] = max( $result['checked'], $part['checked'] );
+			$result['limited'] = $result['limited'] || $part['limited'];
+		}
+
+		return $result;
+	}
+
+	/**
 	 * IDs of the terms of one taxonomy that blocks on the site filter by or link to.
 	 *
 	 * One pass over the same bounded set of templates, patterns, navigation menus and
