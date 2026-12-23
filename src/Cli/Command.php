@@ -364,19 +364,24 @@ final class Command {
 		$groups = $this->duplicates->groups( $taxonomy, PHP_INT_MAX );
 
 		if ( ! empty( $assoc_args['merge'] ) ) {
-			$items = array();
+			$items  = array();
+			$failed = 0;
 			foreach ( $groups as $members ) {
 				$ids    = wp_list_pluck( $members, 'id' );
 				$merged = $this->duplicates->merge_group( $taxonomy, (int) $ids[0], array_slice( $ids, 1 ), true );
 				foreach ( $merged['errors'] as $error ) {
 					\WP_CLI::warning( $error );
 				}
-				$items = array_merge( $items, $merged['items'] );
+				$items   = array_merge( $items, $merged['items'] );
+				$failed += count( $merged['errors'] );
 			}
 
 			\WP_CLI::success( sprintf( '%d duplicates merged.', count( $items ) ) );
 			if ( $items ) {
 				\WP_CLI::line( '  Undo: wp axle-category-tag-trash restore ' . implode( ' ', $items ) );
+			}
+			if ( $failed ) {
+				\WP_CLI::error( sprintf( '%d duplicates were not merged.', $failed ) );
 			}
 			return;
 		}
@@ -465,6 +470,9 @@ final class Command {
 		if ( $result['id'] ) {
 			\WP_CLI::line( '  Undo: wp axle-category-tag-trash move-undo ' . $result['id'] );
 		}
+		if ( $result['errors'] ) {
+			\WP_CLI::error( sprintf( 'The move left %d problems. See the warnings above.', count( $result['errors'] ) ) );
+		}
 	}
 
 	/**
@@ -490,6 +498,9 @@ final class Command {
 		}
 
 		\WP_CLI::success( sprintf( '%d terms are back in their old taxonomy.', count( $result['restored'] ) ) );
+		if ( $result['errors'] ) {
+			\WP_CLI::error( sprintf( 'The undo left %d problems. See the warnings above.', count( $result['errors'] ) ) );
+		}
 	}
 
 	/**
@@ -527,10 +538,12 @@ final class Command {
 	 * @param array $args Positional arguments.
 	 */
 	public function restore( array $args ): void {
+		$failed = 0;
 		foreach ( $args as $item_id ) {
 			$result = $this->restorer->restore( (int) $item_id, true );
 			if ( is_wp_error( $result ) ) {
 				\WP_CLI::warning( $item_id . ': ' . $result->get_error_message() );
+				++$failed;
 				continue;
 			}
 
@@ -538,6 +551,10 @@ final class Command {
 			foreach ( $result['notes'] as $note ) {
 				\WP_CLI::line( '  ' . $note );
 			}
+		}
+
+		if ( $failed ) {
+			\WP_CLI::error( sprintf( '%d of %d terms were not restored.', $failed, count( $args ) ) );
 		}
 	}
 
@@ -570,10 +587,18 @@ final class Command {
 			return;
 		}
 
+		$failed = 0;
 		foreach ( array_map( 'intval', $args ) as $item_id ) {
 			if ( $this->trash->delete( $item_id ) ) {
 				\WP_CLI::success( 'Deleted trash item ' . $item_id . '.' );
+				continue;
 			}
+			\WP_CLI::warning( 'No trash item ' . $item_id . '.' );
+			++$failed;
+		}
+
+		if ( $failed ) {
+			\WP_CLI::error( sprintf( '%d of %d items were not deleted.', $failed, count( $args ) ) );
 		}
 	}
 
@@ -723,6 +748,9 @@ final class Command {
 			$removed = $this->redirects->remove( $keys );
 			foreach ( array_keys( $removed ) as $key ) {
 				\WP_CLI::success( 'Removed the redirect from ' . $key . '.' );
+			}
+			if ( count( $keys ) < count( $args ) ) {
+				\WP_CLI::error( sprintf( '%d of %d paths have no redirect.', count( $args ) - count( $keys ), count( $args ) ) );
 			}
 			return;
 		}
