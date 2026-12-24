@@ -201,7 +201,10 @@ final class DeleteCostTest extends TestCase {
 	private function delete( Snapshotter $snapshotter, int $id ): void {
 		$this->terms[ $id + 1000 ] = true;
 		$snapshotter->capture( $id, 'post_tag' );
-		$snapshotter->started( $id );
+		// Guarded so the query count can be taken against a build without these methods.
+		if ( method_exists( $snapshotter, 'started' ) ) {
+			$snapshotter->started( $id );
+		}
 		unset( $this->terms[ $id + 1000 ] );
 		$snapshotter->commit( $id, $id + 1000, 'post_tag' );
 	}
@@ -219,8 +222,10 @@ final class DeleteCostTest extends TestCase {
 			$this->delete( $snapshotter, $id );
 			$duplicates->forget_index( $id, $id + 1000, 'post_tag' );
 		}
-		$snapshotter->finish_request();
-		$duplicates->forget_again();
+		if ( method_exists( $snapshotter, 'finish_request' ) ) {
+			$snapshotter->finish_request();
+			$duplicates->forget_again();
+		}
 
 		// Item (3 in core), its meta (1) and the term's objects (1). Everything else is shared by the whole run.
 		$this->assertLessThanOrEqual( 200 * 5 + 30, $this->queries );
