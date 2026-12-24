@@ -25,6 +25,31 @@ final class Trash implements Service {
 	public const MERGE_KEY    = '_axle_category_tag_trash_merge';
 
 	/**
+	 * What a deleted product attribute was, on its own trash item.
+	 */
+	public const ATTRIBUTE_KEY = '_axle_category_tag_trash_attribute';
+
+	/**
+	 * On a trashed term: the trash item of the attribute that took it along.
+	 */
+	public const PARENT_KEY = '_axle_category_tag_trash_parent';
+
+	/**
+	 * Cron hook that keeps deleting the terms of a big attribute for good.
+	 */
+	public const ATTRIBUTE_DELETE_HOOK = 'axle_category_tag_trash_delete_attribute';
+
+	/**
+	 * Post status of an attribute item whose terms are still being deleted for good.
+	 */
+	public const STATUS_DELETING = 'private';
+
+	/**
+	 * Terms of an attribute deleted for good per request or cron run.
+	 */
+	private const ATTRIBUTE_BATCH = 500;
+
+	/**
 	 * Post status of an item in the trash.
 	 */
 	public const STATUS_TRASHED = 'publish';
@@ -65,6 +90,7 @@ final class Trash implements Service {
 	 */
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
+		add_action( self::ATTRIBUTE_DELETE_HOOK, array( $this, 'continue_deleting_attribute' ) );
 	}
 
 	/**
@@ -151,6 +177,204 @@ final class Trash implements Service {
 		}
 
 		return (int) $item_id;
+	}
+
+	/**
+	 * Stores a deleted product attribute. Its terms are linked to it with link().
+	 *
+	 * @param array<string, mixed> $attribute id, slug, label, type, order_by, public, taxonomy and product_count.
+	 * @return int Trash item ID, or 0 on failure.
+	 */
+	public function add_attribute( array $attribute ): int {
+		$item_id = wp_insert_post(
+			array(
+				'post_type'   => self::POST_TYPE,
+				'post_status' => self::STATUS_TRASHED,
+				'post_title'  => wp_slash( (string) $attribute['label'] ),
+				'post_author' => get_current_user_id(),
+			),
+			true
+		);
+
+		if ( is_wp_error( $item_id ) ) {
+			return 0;
+		}
+
+		update_post_meta( $item_id, self::ATTRIBUTE_KEY, wp_slash( array( 'kind' => 'attribute' ) + $attribute ) );
+		update_post_meta( $item_id, self::TAXONOMY_KEY, wp_slash( (string) $attribute['taxonomy'] ) );
+
+		return (int) $item_id;
+	}
+
+	/**
+	 * The attribute kept in a trash item.
+	 *
+	 * @param int $item_id Trash item ID.
+	 * @return array{id: int, slug: string, label: string, type: string, order_by: string, public: int, taxonomy: string, product_count: int}|null Null when the item is not an attribute.
+	 */
+	public function attribute( int $item_id ): ?array {
+		if ( self::POST_TYPE !== get_post_type( $item_id ) ) {
+			return null;
+		}
+
+		$data = get_post_meta( $item_id, self::ATTRIBUTE_KEY, true );
+		if ( ! is_array( $data ) || empty( $data['slug'] ) || empty( $data['taxonomy'] ) ) {
+			return null;
+		}
+
+		return array(
+			'id'            => (int) ( $data['id'] ?? 0 ),
+			'slug'          => (string) $data['slug'],
+			'label'         => (string) ( $data['label'] ?? $data['slug'] ),
+			'type'          => (string) ( $data['type'] ?? 'select' ),
+			'order_by'      => (string) ( $data['order_by'] ?? 'menu_order' ),
+			'public'        => (int) ( $data['public'] ?? 0 ),
+			'taxonomy'      => (string) $data['taxonomy'],
+			'product_count' => (int) ( $data['product_count'] ?? 0 ),
+		);
+	}
+
+	/**
+	 * Files a trashed term under the attribute that was deleted with it.
+	 *
+	 * @param int $item_id   Trash item of the term.
+	 * @param int $parent_id Trash item of the attribute.
+	 */
+	public function link( int $item_id, int $parent_id ): void {
+		update_post_meta( $item_id, self::PARENT_KEY, $parent_id );
+	}
+
+	/**
+	 * Lets the terms of an attribute item show in the list on their own again.
+	 *
+	 * @param int $parent_id Trash item of the attribute.
+	 */
+	public function unlink_children( int $parent_id ): void {
+		delete_metadata( 'post', 0, self::PARENT_KEY, (string) $parent_id, true );
+	}
+
+	/**
+	 * Trashed terms filed under an attribute item, oldest first.
+	 *
+	 * @param int $parent_id Trash item of the attribute.
+	 * @param int $limit     Most to return, -1 for all.
+	 * @return int[]
+	 */
+	public function children( int $parent_id, int $limit = -1 ): array {
+		return array_map(
+			'intval',
+			get_posts(
+				array(
+					'post_type'   => self::POST_TYPE,
+					'post_status' => self::STATUS_TRASHED,
+					'numberposts' => $limit,
+					'fields'      => 'ids',
+					'orderby'     => 'ID',
+					'order'       => 'ASC',
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Small, private post type.
+					'meta_key'    => self::PARENT_KEY,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					'meta_value'  => (string) $parent_id,
+				)
+			)
+		);
+	}
+
+	/**
+	 * Number of trashed terms filed under an attribute item.
+	 *
+	 * @param int $parent_id Trash item of the attribute.
+	 * @return int
+	 */
+	public function count_children( int $parent_id ): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A count over meta, no API for it.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				WHERE pm.meta_key = %s AND pm.meta_value = %s AND p.post_type = %s",
+				self::PARENT_KEY,
+				(string) $parent_id,
+				self::POST_TYPE
+			)
+		);
+	}
+
+	/**
+	 * The newest trashed attribute with a taxonomy name.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @return int Trash item ID, or 0.
+	 */
+	public function find_attribute( string $taxonomy ): int {
+		$found = get_posts(
+			array(
+				'post_type'   => self::POST_TYPE,
+				'post_status' => self::STATUS_TRASHED,
+				'numberposts' => 1,
+				'fields'      => 'ids',
+				'orderby'     => 'ID',
+				'order'       => 'DESC',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Small, private post type.
+				'meta_query'  => array(
+					array(
+						'key'     => self::ATTRIBUTE_KEY,
+						'compare' => 'EXISTS',
+					),
+					array(
+						'key'   => self::TAXONOMY_KEY,
+						'value' => $taxonomy,
+					),
+				),
+			)
+		);
+
+		return (int) ( $found[0] ?? 0 );
+	}
+
+	/**
+	 * Deletes an attribute item and its terms for good.
+	 *
+	 * A big attribute is finished through WP-Cron, and leaves the list at once.
+	 *
+	 * @param int $parent_id Trash item of the attribute.
+	 * @return bool
+	 */
+	private function delete_attribute( int $parent_id ): bool {
+		$children = $this->children( $parent_id, self::ATTRIBUTE_BATCH );
+		foreach ( $children as $child_id ) {
+			$this->delete( $child_id );
+		}
+
+		if ( count( $children ) === self::ATTRIBUTE_BATCH && $this->count_children( $parent_id ) ) {
+			wp_update_post(
+				array(
+					'ID'          => $parent_id,
+					'post_status' => self::STATUS_DELETING,
+				)
+			);
+			if ( ! wp_next_scheduled( self::ATTRIBUTE_DELETE_HOOK, array( $parent_id ) ) ) {
+				wp_schedule_single_event( time(), self::ATTRIBUTE_DELETE_HOOK, array( $parent_id ) );
+			}
+			return true;
+		}
+
+		// Anything left, such as a term being restored right now, stands on its own.
+		$this->unlink_children( $parent_id );
+
+		return $this->remove( $parent_id );
+	}
+
+	/**
+	 * Cron callback: keeps deleting a big attribute.
+	 *
+	 * @param int $parent_id Trash item of the attribute.
+	 */
+	public function continue_deleting_attribute( $parent_id ): void {
+		if ( $this->attribute( (int) $parent_id ) && self::STATUS_DELETING === get_post_status( (int) $parent_id ) ) {
+			$this->delete_attribute( (int) $parent_id );
+		}
 	}
 
 	/**
@@ -282,6 +506,9 @@ final class Trash implements Service {
 	 *     @type string $search   Name contains this text.
 	 *     @type int    $per_page Items per page, at most MAX_PER_PAGE. Default 100.
 	 *     @type int    $page     Page number. Default 1.
+	 *     @type string $kind     'terms' (default) finds trashed terms only. 'list' finds what the trash
+	 *                            screen shows: one item per deleted attribute, without its terms,
+	 *                            unless searching. 'all' finds terms and attributes.
 	 * }
 	 * @return array{ids: int[], total: int}
 	 */
@@ -294,6 +521,18 @@ final class Trash implements Service {
 		}
 
 		$meta_query = array();
+		$kind       = (string) ( $args['kind'] ?? 'terms' );
+		if ( 'terms' === $kind ) {
+			$meta_query[] = array(
+				'key'     => self::TERM_KEY,
+				'compare' => 'EXISTS',
+			);
+		} elseif ( 'list' === $kind && empty( $args['search'] ) ) {
+			$meta_query[] = array(
+				'key'     => self::PARENT_KEY,
+				'compare' => 'NOT EXISTS',
+			);
+		}
 		if ( ! empty( $args['taxonomies'] ) ) {
 			$meta_query[] = array(
 				'key'     => self::TAXONOMY_KEY,
@@ -339,7 +578,7 @@ final class Trash implements Service {
 	}
 
 	/**
-	 * Number of trashed terms per taxonomy.
+	 * Number of items the trash screen lists per taxonomy. A deleted attribute counts once, whatever its terms.
 	 *
 	 * @param string|null $context Only taxonomies the current user may use for this kind of access, see Access. Null counts them all.
 	 * @return array<string, int>
@@ -352,8 +591,10 @@ final class Trash implements Service {
 			$wpdb->prepare(
 				"SELECT pm.meta_value AS taxonomy, COUNT(*) AS total FROM {$wpdb->posts} p
 				INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID AND pm.meta_key = %s
-				WHERE p.post_type = %s AND p.post_status = %s GROUP BY pm.meta_value",
+				LEFT JOIN {$wpdb->postmeta} parent ON parent.post_id = p.ID AND parent.meta_key = %s
+				WHERE p.post_type = %s AND p.post_status = %s AND parent.meta_id IS NULL GROUP BY pm.meta_value",
 				self::TAXONOMY_KEY,
+				self::PARENT_KEY,
 				self::POST_TYPE,
 				self::STATUS_TRASHED
 			)
@@ -407,6 +648,10 @@ final class Trash implements Service {
 	 * @return bool
 	 */
 	public function delete( int $item_id ): bool {
+		if ( $this->attribute( $item_id ) ) {
+			return $this->delete_attribute( $item_id );
+		}
+
 		$snapshot = $this->get( $item_id );
 		if ( ! $snapshot ) {
 			// A damaged item (its snapshot unreadable) can never be restored: let it go,

@@ -64,6 +64,7 @@ final class Purger implements Service {
 	public static function unschedule(): void {
 		wp_clear_scheduled_hook( self::HOOK );
 		wp_clear_scheduled_hook( self::EMPTY_HOOK );
+		wp_unschedule_hook( Trash::ATTRIBUTE_DELETE_HOOK );
 	}
 
 	/**
@@ -90,6 +91,14 @@ final class Purger implements Service {
 					'post_status' => Trash::STATUS_TRASHED,
 					'numberposts' => self::BATCH,
 					'fields'      => 'ids',
+					// Terms of a deleted attribute go with it, not one by one.
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Small, private post type.
+					'meta_query'  => array(
+						array(
+							'key'     => Trash::PARENT_KEY,
+							'compare' => 'NOT EXISTS',
+						),
+					),
 					'date_query'  => array(
 						array(
 							'column' => 'post_date_gmt',
@@ -142,7 +151,7 @@ final class Purger implements Service {
 		$scope   = null === $taxonomies ? array() : array( 'taxonomies' => $taxonomies );
 
 		while ( $deleted < $limit ) {
-			$ids = $this->trash->find( $scope + array( 'per_page' => min( self::BATCH, $limit - $deleted ) ) )['ids'];
+			$ids = $this->trash->find( $scope + array( 'kind' => 'all', 'per_page' => min( self::BATCH, $limit - $deleted ) ) )['ids'];
 			if ( ! $ids ) {
 				break;
 			}
@@ -158,7 +167,7 @@ final class Purger implements Service {
 			}
 		}
 
-		$remaining = $this->trash->find( $scope + array( 'per_page' => 1 ) )['total'];
+		$remaining = $this->trash->find( $scope + array( 'kind' => 'all', 'per_page' => 1 ) )['total'];
 		if ( $remaining && null === $taxonomies && ! wp_next_scheduled( self::EMPTY_HOOK ) ) {
 			wp_schedule_single_event( time(), self::EMPTY_HOOK );
 		}
