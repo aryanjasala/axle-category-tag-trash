@@ -8,6 +8,7 @@
 namespace AryanX\Axle\CategoryTagTrash\Admin;
 
 use AryanX\Axle\CategoryTagTrash\Access;
+use AryanX\Axle\CategoryTagTrash\Integrations\WooAttributes;
 use AryanX\Axle\CategoryTagTrash\OldAddresses;
 use AryanX\Axle\CategoryTagTrash\Request;
 use AryanX\Axle\CategoryTagTrash\Snapshot;
@@ -44,6 +45,13 @@ final class TrashListTable extends \WP_List_Table {
 	 * @var array<int, Snapshot>
 	 */
 	private array $snapshots = array();
+
+	/**
+	 * Deleted product attributes on this page, keyed by trash item ID.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $attributes = array();
 
 	/**
 	 * Old-address visits per trash item, read once per request.
@@ -91,24 +99,23 @@ final class TrashListTable extends \WP_List_Table {
 				'taxonomy'   => $this->current_taxonomy(),
 				'taxonomies' => $this->trash->accessible_taxonomies( Access::LIST ),
 				'search'     => $search,
+				'kind'       => 'list',
 				'per_page'   => self::PER_PAGE,
 				'page'       => $this->get_pagenum(),
 			)
 		);
 
+		$this->items = array();
 		foreach ( $found['ids'] as $item_id ) {
-			$snapshot = $this->trash->get( $item_id );
+			$snapshot  = $this->trash->get( $item_id );
+			$attribute = $snapshot ? null : $this->trash->attribute( $item_id );
 			if ( $snapshot && $this->trash->user_can_manage( $snapshot ) ) {
 				$this->snapshots[ $item_id ] = $snapshot;
+				$this->items[]               = array( 'id' => $item_id );
+			} elseif ( $attribute && Access::can( $attribute['taxonomy'], Access::LIST ) ) {
+				$this->attributes[ $item_id ] = $attribute;
+				$this->items[]                = array( 'id' => $item_id );
 			}
-		}
-
-		$this->items = array();
-		foreach ( $this->snapshots as $item_id => $snapshot ) {
-			$this->items[] = array(
-				'id'       => $item_id,
-				'snapshot' => $snapshot,
-			);
 		}
 		$this->_column_headers = array( $this->get_columns(), array(), array(), 'name' );
 		$this->set_pagination_args(
@@ -194,11 +201,13 @@ final class TrashListTable extends \WP_List_Table {
 	 */
 	protected function column_cb( $item ): string {
 		$item_id = (int) $item['id'];
+		$name    = isset( $this->attributes[ $item_id ] ) ? $this->attributes[ $item_id ]['label'] : $this->snapshots[ $item_id ]->name;
+
 		return sprintf(
 			'<label class="screen-reader-text" for="actt-item-%1$d">%2$s</label><input type="checkbox" id="actt-item-%1$d" name="items[]" value="%1$d">',
 			(int) $item_id,
 			/* translators: %s: term name. */
-			esc_html( sprintf( __( 'Select %s', 'axle-category-tag-trash' ), $this->snapshots[ $item_id ]->name ) )
+			esc_html( sprintf( __( 'Select %s', 'axle-category-tag-trash' ), $name ) )
 		);
 	}
 
@@ -210,7 +219,15 @@ final class TrashListTable extends \WP_List_Table {
 	 * @return string
 	 */
 	protected function column_name( $item ): string {
-		$item_id  = (int) $item['id'];
+		$item_id = (int) $item['id'];
+		if ( isset( $this->attributes[ $item_id ] ) ) {
+			return sprintf(
+				'<strong class="actt-name">%s</strong> <code class="actt-slug">%s</code>',
+				esc_html( $this->attributes[ $item_id ]['label'] ),
+				esc_html( $this->attributes[ $item_id ]['slug'] )
+			);
+		}
+
 		$snapshot = $this->snapshots[ $item_id ];
 		$merge    = $this->trash->merge_info( $item_id );
 		$stats    = $this->old_address( $snapshot, $item_id );
@@ -262,9 +279,22 @@ final class TrashListTable extends \WP_List_Table {
 			return '';
 		}
 
-		$item_id  = (int) $item['id'];
+		$item_id = (int) $item['id'];
+		if ( isset( $this->attributes[ $item_id ] ) ) {
+			return $this->row_actions( $this->attribute_actions( $item_id ) );
+		}
+
 		$snapshot = $this->snapshots[ $item_id ];
 		$actions  = array();
+
+		if ( ! taxonomy_exists( $snapshot->taxonomy ) && 0 === strpos( $snapshot->taxonomy, 'pa_' ) && WooAttributes::active() && WooAttributes::user_can_restore( $snapshot->taxonomy ) ) {
+			$parent                  = $this->trash->find_attribute( $snapshot->taxonomy );
+			$actions['restore_attr'] = sprintf(
+				'<a href="%s" class="actt-restore-attribute">%s</a>',
+				esc_url( AttributeView::url( $parent, $snapshot->taxonomy ) ),
+				$parent ? esc_html__( 'Restore the attribute first', 'axle-category-tag-trash' ) : esc_html__( 'Create the attribute again', 'axle-category-tag-trash' )
+			);
+		}
 
 		if ( taxonomy_exists( $snapshot->taxonomy ) && $this->trash->user_can_manage( $snapshot, Access::RESTORE ) ) {
 			$actions['restore'] = sprintf(
@@ -307,6 +337,38 @@ final class TrashListTable extends \WP_List_Table {
 	}
 
 	/**
+	 * Row actions of a deleted product attribute.
+	 *
+	 * @param int $item_id Trash item ID.
+	 * @return array<string, string>
+	 */
+	private function attribute_actions( int $item_id ): array {
+		$attribute = $this->attributes[ $item_id ];
+		$actions   = array();
+
+		if ( WooAttributes::user_can_restore( $attribute['taxonomy'] ) ) {
+			$actions['restore'] = sprintf(
+				'<a href="%s" class="actt-restore-attribute">%s</a>',
+				esc_url( AttributeView::url( $item_id, $attribute['taxonomy'] ) ),
+				esc_html__( 'Restore', 'axle-category-tag-trash' )
+			);
+		}
+		if ( Access::can( $attribute['taxonomy'], Access::DELETE ) ) {
+			$actions['delete_permanently'] = sprintf(
+				'<a href="%1$s" class="submitdelete axle-link--danger actt-delete" data-title="%2$s" data-body="%3$s" data-yes="%4$s">%5$s</a>',
+				esc_url( TrashPage::action_url( 'delete', array( $item_id ) ) ),
+				/* translators: %s: attribute name. */
+				esc_attr( sprintf( __( 'Delete the "%s" attribute for good?', 'axle-category-tag-trash' ), $attribute['label'] ) ),
+				esc_attr( __( 'It leaves the trash with all its terms. This cannot be undone.', 'axle-category-tag-trash' ) ),
+				esc_attr__( 'Delete permanently', 'axle-category-tag-trash' ),
+				esc_html__( 'Delete permanently', 'axle-category-tag-trash' )
+			);
+		}
+
+		return $actions;
+	}
+
+	/**
 	 * Visits to the old address of a trashed term, for people who may change redirects of its taxonomy.
 	 *
 	 * @param Snapshot $snapshot Trashed term.
@@ -333,12 +395,20 @@ final class TrashListTable extends \WP_List_Table {
 	 * @return string
 	 */
 	protected function column_taxonomy( $item ): string {
-		$item_id  = (int) $item['id'];
+		$item_id = (int) $item['id'];
+		if ( isset( $this->attributes[ $item_id ] ) ) {
+			return esc_html__( 'Product attribute', 'axle-category-tag-trash' );
+		}
+
 		$snapshot = $this->snapshots[ $item_id ];
 		$object   = get_taxonomy( $snapshot->taxonomy );
 
 		if ( ! $object ) {
-			return sprintf( '%s<br><span class="axle-badge axle-badge--warning">%s</span>', esc_html( $snapshot->taxonomy ), esc_html__( 'Not registered, so it cannot be restored', 'axle-category-tag-trash' ) );
+			$why = 0 === strpos( $snapshot->taxonomy, 'pa_' ) && WooAttributes::active()
+				? __( 'Attribute deleted', 'axle-category-tag-trash' )
+				: __( 'Not registered, so it cannot be restored', 'axle-category-tag-trash' );
+
+			return sprintf( '%s<br><span class="axle-badge axle-badge--warning">%s</span>', esc_html( $snapshot->taxonomy ), esc_html( $why ) );
 		}
 
 		return esc_html( $object->labels->singular_name );
@@ -352,6 +422,20 @@ final class TrashListTable extends \WP_List_Table {
 	 */
 	protected function column_attached( $item ): string {
 		$item_id = (int) $item['id'];
+		if ( isset( $this->attributes[ $item_id ] ) ) {
+			$terms = $this->trash->count_children( $item_id );
+			/* translators: %s: number of terms. */
+			$parts = array( sprintf( _n( '%s term', '%s terms', $terms, 'axle-category-tag-trash' ), number_format_i18n( $terms ) ) );
+			// phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's capability.
+			if ( current_user_can( 'edit_products' ) ) {
+				$products = (int) $this->attributes[ $item_id ]['product_count'];
+				/* translators: %s: number of products. */
+				$parts[] = sprintf( _n( '%s product', '%s products', $products, 'axle-category-tag-trash' ), number_format_i18n( $products ) );
+			}
+
+			return esc_html( implode( ', ', $parts ) );
+		}
+
 		return esc_html( implode( ' · ', $this->summary( $this->snapshots[ $item_id ] ) ) );
 	}
 

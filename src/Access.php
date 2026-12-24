@@ -80,6 +80,7 @@ final class Access {
 			// A deleted product attribute: its terms stay with the people who manage attributes.
 			$allowed = true;
 			foreach ( self::NEEDS[ $context ] as $cap ) {
+				// phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's capability.
 				$allowed = $allowed && self::MERGE !== $context && current_user_can( str_replace( '_terms', '_product_terms', $cap ) );
 			}
 		} else {
