@@ -45,6 +45,11 @@ final class Restorer implements Service {
 	public const WAITING_META = '_axle_category_tag_trash_waiting_parent';
 
 	/**
+	 * On a trashed term: give its objects to the term that now has its slug, instead of making a second one.
+	 */
+	public const INTO_KEY = '_axle_category_tag_trash_into_existing';
+
+	/**
 	 * Seconds after which a background restore lock is treated as stale.
 	 */
 	private const LOCK_TTL = 600;
@@ -319,6 +324,18 @@ final class Restorer implements Service {
 		}
 
 		$taxonomy = $snapshot->taxonomy;
+		if ( ! taxonomy_exists( $taxonomy ) && 0 === strpos( $taxonomy, 'pa_' ) && function_exists( 'wc_delete_attribute' ) ) {
+			return new \WP_Error(
+				'axle_category_tag_trash_attribute',
+				sprintf(
+					/* translators: 1: term name, 2: attribute slug. */
+					__( '"%1$s" belongs to the "%2$s" product attribute, which was deleted. Restore the attribute first, under Tools > Category & Tag Trash.', 'axle-category-tag-trash' ),
+					$snapshot->name,
+					substr( $taxonomy, 3 )
+				)
+			);
+		}
+
 		if ( ! taxonomy_exists( $taxonomy ) ) {
 			return new \WP_Error(
 				'axle_category_tag_trash_taxonomy',
@@ -328,6 +345,11 @@ final class Restorer implements Service {
 					$taxonomy
 				)
 			);
+		}
+
+		$existing = get_post_meta( $item_id, self::INTO_KEY, true ) ? get_term_by( 'slug', $snapshot->slug, $taxonomy ) : false;
+		if ( $existing instanceof \WP_Term ) {
+			return $this->restore_into( $item_id, $snapshot, $existing, $finish_now );
 		}
 
 		$notes   = array();
@@ -474,6 +496,38 @@ final class Restorer implements Service {
 		return array(
 			'term_id'    => $term_id,
 			'notes'      => $notes,
+			'background' => ! $done,
+		);
+	}
+
+	/**
+	 * Gives a trashed term's objects to a term that exists. The existing term stays as it is.
+	 *
+	 * @param int      $item_id    Trash item ID.
+	 * @param Snapshot $snapshot   The item's snapshot.
+	 * @param \WP_Term $term       The term that has the slug now.
+	 * @param bool     $finish_now Re-attach every object in this request.
+	 * @return array{term_id: int, notes: string[], background: bool}
+	 */
+	private function restore_into( int $item_id, Snapshot $snapshot, \WP_Term $term, bool $finish_now ): array {
+		$state = array(
+			'term_id' => (int) $term->term_id,
+			'tt_id'   => (int) $term->term_taxonomy_id,
+			'phase'   => 'objects',
+			'offset'  => 0,
+		);
+
+		$object_ids = array();
+		$done       = $this->run_batches( $item_id, $snapshot, $state, $finish_now ? PHP_INT_MAX : $this->batch_size(), $object_ids );
+		if ( $done ) {
+			$this->finish( $item_id, $snapshot, $state );
+		} else {
+			$this->defer( $item_id, $state );
+		}
+
+		return array(
+			'term_id'    => (int) $term->term_id,
+			'notes'      => array(),
 			'background' => ! $done,
 		);
 	}
@@ -867,12 +921,12 @@ final class Restorer implements Service {
 	}
 
 	/**
-	 * Takes the lock for a background restore, so two cron runs never overlap.
+	 * Takes the lock of a trash item, so two requests never restore it at once.
 	 *
 	 * @param int $item_id Trash item ID.
 	 * @return bool Whether the lock was taken.
 	 */
-	private function lock( int $item_id ): bool {
+	public function lock( int $item_id ): bool {
 		global $wpdb;
 
 		$name = 'axle_category_tag_trash_lock_' . $item_id;
@@ -897,11 +951,11 @@ final class Restorer implements Service {
 	}
 
 	/**
-	 * Releases the lock for a background restore.
+	 * Releases the lock of a trash item.
 	 *
 	 * @param int $item_id Trash item ID.
 	 */
-	private function unlock( int $item_id ): void {
+	public function unlock( int $item_id ): void {
 		global $wpdb;
 
 		$name = 'axle_category_tag_trash_lock_' . $item_id;
