@@ -25,7 +25,8 @@ test.describe( 'Polylang', () => {
 
 	test.afterAll( () => {
 		try {
-			wp( 'plugin', 'uninstall', 'polylang', '--deactivate' );
+			// Once active, Polylang redirects the next admin request to its setup, which ends any `wp plugin` command.
+			wp( 'plugin', 'uninstall', 'polylang', '--deactivate', '--skip-plugins=polylang' );
 		} catch ( error ) {
 			// It was never installed.
 		}
