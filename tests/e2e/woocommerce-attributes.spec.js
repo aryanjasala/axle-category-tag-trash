@@ -9,6 +9,8 @@ function installWooCommerce() {
 	const [ major, minor ] = wp( 'core', 'version' ).split( '.' ).map( Number );
 	const version = major > 7 || ( 7 === major && minor >= 1 ) ? [] : [ '--version=9.0.0' ];
 	wp( 'plugin', 'install', 'woocommerce', ...version, '--force', '--activate' );
+	// Its setup wizard would take over the first admin page.
+	wpEval( "delete_transient( '_wc_activation_redirect' ); update_option( 'woocommerce_onboarding_profile', array( 'skipped' => true ) );" );
 }
 
 /**
