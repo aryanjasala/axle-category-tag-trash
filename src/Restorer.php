@@ -1133,8 +1133,7 @@ final class Restorer implements Service {
 				continue;
 			}
 
-			// A delete that died before core removed the menu item left it in place.
-			if ( $term_id === $snapshot->term_id && ! empty( $link['id'] ) && 'nav_menu_item' === get_post_type( (int) $link['id'] ) && (int) get_post_meta( (int) $link['id'], '_menu_item_object_id', true ) === $term_id ) {
+			if ( $term_id === $snapshot->term_id && $this->menu_link_survived( $link, $term_id ) ) {
 				++$restored;
 				continue;
 			}
@@ -1186,5 +1185,37 @@ final class Restorer implements Service {
 		}
 
 		return $restored;
+	}
+
+	/**
+	 * Whether a delete that stopped half way left this menu link in its menu.
+	 *
+	 * One that core had only begun to remove is out of its menu already: what is
+	 * left of it is deleted, so that the link can be added again.
+	 *
+	 * @param array<string, mixed> $link    Saved menu link.
+	 * @param int                  $term_id Term ID.
+	 * @return bool
+	 */
+	private function menu_link_survived( array $link, int $term_id ): bool {
+		$id = (int) ( $link['id'] ?? 0 );
+		if ( ! $id || 'nav_menu_item' !== get_post_type( $id ) ) {
+			return false;
+		}
+
+		$object_id = (string) get_post_meta( $id, '_menu_item_object_id', true );
+		if ( '' !== $object_id && (int) $object_id !== $term_id ) {
+			return false;
+		}
+
+		if ( '' !== $object_id && is_object_in_term( $id, 'nav_menu', (int) $link['menu_id'] ) ) {
+			return true;
+		}
+
+		if ( ! wp_get_object_terms( $id, 'nav_menu', array( 'fields' => 'ids' ) ) ) {
+			wp_delete_post( $id, true );
+		}
+
+		return false;
 	}
 }

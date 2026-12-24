@@ -128,4 +128,36 @@ final class RestoreUnfinishedDeleteTest extends TestCase {
 		$this->assertSame( array( 'colour=red', 'many=one', 'many=two' ), $added );
 		$this->assertSame( array(), $wpdb->inserted );
 	}
+
+	public function test_a_menu_link_core_had_only_begun_to_remove_is_cleared_and_added_again(): void {
+		Functions\when( 'get_post_type' )->justReturn( 'nav_menu_item' );
+		Functions\when( 'get_post_meta' )->justReturn( '' );
+		Functions\when( 'wp_get_object_terms' )->justReturn( array() );
+		Functions\expect( 'wp_delete_post' )->once()->with( 21, true );
+
+		$this->assertFalse( $this->survived( 21 ) );
+	}
+
+	public function test_a_menu_link_still_in_its_menu_is_not_added_twice(): void {
+		Functions\when( 'get_post_type' )->justReturn( 'nav_menu_item' );
+		Functions\when( 'get_post_meta' )->justReturn( '5' );
+		Functions\when( 'is_object_in_term' )->justReturn( true );
+		Functions\expect( 'wp_delete_post' )->never();
+
+		$this->assertTrue( $this->survived( 21 ) );
+	}
+
+	private function survived( int $menu_item_id ): bool {
+		$method = new \ReflectionMethod( Restorer::class, 'menu_link_survived' );
+		$method->setAccessible( true );
+
+		return $method->invoke(
+			new Restorer( new Trash( new Settings() ) ),
+			array(
+				'id'      => $menu_item_id,
+				'menu_id' => 3,
+			),
+			5
+		);
+	}
 }
