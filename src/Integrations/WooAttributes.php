@@ -87,7 +87,6 @@ final class WooAttributes implements Service {
 		}
 
 		add_action( 'woocommerce_before_attribute_delete', array( $this, 'capture' ), 10, 3 );
-		add_action( 'axle_category_tag_trash_trashed', array( $this, 'file_term' ), 10, 2 );
 		add_action( 'woocommerce_attribute_deleted', array( $this, 'commit' ), 10, 3 );
 		add_action( 'shutdown', array( $this, 'close_open' ) );
 		add_action( 'shutdown', array( $this, 'flush_products' ) );
@@ -143,22 +142,11 @@ final class WooAttributes implements Service {
 
 		$item_id = $this->trash->add_attribute( $attribute );
 		if ( $item_id ) {
+			$this->trash->file_under( $taxonomy, $item_id );
 			$this->open[ $taxonomy ] = array(
 				'item_id'   => $item_id,
 				'attribute' => $attribute,
 			);
-		}
-	}
-
-	/**
-	 * Files a term trashed while its attribute is being deleted.
-	 *
-	 * @param int   $item_id  Trash item of the term.
-	 * @param mixed $snapshot The term, a Snapshot.
-	 */
-	public function file_term( $item_id, $snapshot ): void {
-		if ( $snapshot instanceof Snapshot && isset( $this->open[ $snapshot->taxonomy ] ) ) {
-			$this->trash->link( (int) $item_id, $this->open[ $snapshot->taxonomy ]['item_id'] );
 		}
 	}
 
@@ -175,6 +163,7 @@ final class WooAttributes implements Service {
 			return;
 		}
 		unset( $this->open[ (string) $taxonomy ] );
+		$this->trash->file_under( (string) $taxonomy, 0 );
 		$this->announce( $run );
 	}
 
@@ -184,7 +173,8 @@ final class WooAttributes implements Service {
 	public function close_open(): void {
 		global $wpdb;
 
-		foreach ( $this->open as $run ) {
+		foreach ( $this->open as $taxonomy => $run ) {
+			$this->trash->file_under( (string) $taxonomy, 0 );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Must see the row as it is now.
 			$exists = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_attribute_taxonomies WHERE attribute_id = %d", $run['attribute']['id'] ) );
 			if ( $exists && ! $this->trash->count_children( $run['item_id'] ) ) {

@@ -70,6 +70,18 @@ final class Trash implements Service {
 	public const MAX_PER_PAGE = 500;
 
 	/**
+	 * Bytes of meta written to a new item by one query. Stays well under MySQL's smallest default packet.
+	 */
+	private const INSERT_BYTES = 524288;
+
+	/**
+	 * Attribute items that terms trashed now are filed under, by taxonomy.
+	 *
+	 * @var array<string, int>
+	 */
+	private array $parents = array();
+
+	/**
 	 * Saved settings.
 	 *
 	 * @var Settings
@@ -156,40 +168,172 @@ final class Trash implements Service {
 	/**
 	 * Stores a snapshot.
 	 *
+	 * Called before WordPress deletes the term, once per term of a bulk delete, so
+	 * it takes as few queries as it can: the post, then all its meta in one insert.
+	 *
 	 * @param Snapshot $snapshot Deleted term.
 	 * @return int Trash item ID, or 0 on failure.
 	 */
 	public function add( Snapshot $snapshot ): int {
+		$item_id = $this->insert_item( $snapshot->name );
+		if ( ! $item_id ) {
+			return 0;
+		}
+
+		$rows = array(
+			array( self::SNAPSHOT_KEY, maybe_serialize( $snapshot->to_array() ) ),
+			array( self::TAXONOMY_KEY, $snapshot->taxonomy ),
+			array( self::TERM_KEY, (string) $snapshot->term_id ),
+		);
+		if ( isset( $this->parents[ $snapshot->taxonomy ] ) ) {
+			$rows[] = array( self::PARENT_KEY, (string) $this->parents[ $snapshot->taxonomy ] );
+		}
+		foreach ( $snapshot->object_chunks as $chunk ) {
+			$rows[] = array( self::OBJECTS_KEY, $chunk );
+		}
+		foreach ( $snapshot->fallback_chunks as $chunk ) {
+			$rows[] = array( self::FALLBACK_KEY, $chunk );
+		}
+
+		if ( ! $this->insert_meta( $item_id, $rows ) ) {
+			// Better no item than one that would restore half a term.
+			wp_delete_post( $item_id, true );
+			return 0;
+		}
+
+		return $item_id;
+	}
+
+	/**
+	 * Files terms trashed from now on under an attribute item. 0 stops it.
+	 *
+	 * @param string $taxonomy  Attribute taxonomy.
+	 * @param int    $parent_id Trash item of the attribute.
+	 */
+	public function file_under( string $taxonomy, int $parent_id ): void {
+		if ( $parent_id ) {
+			$this->parents[ $taxonomy ] = $parent_id;
+		} else {
+			unset( $this->parents[ $taxonomy ] );
+		}
+	}
+
+	/**
+	 * Creates the hidden post of a trashed term.
+	 *
+	 * Skips the lookups core does to keep addresses unique, which a post that has
+	 * no address does not need.
+	 *
+	 * @param string $name Term name.
+	 * @return int Post ID, or 0 on failure.
+	 */
+	private function insert_item( string $name ): int {
+		$slug        = uniqid( 'axle-ctt-', true );
+		$slug        = str_replace( '.', '-', $slug );
+		$keep_slug   = static function ( $override, $wanted, $post_id, $status, $type ) {
+			return self::POST_TYPE === $type ? $wanted : $override;
+		};
+		$skip_suffix = static function ( $add, $post_name ) use ( $slug ) {
+			return $post_name === $slug ? false : $add;
+		};
+		// Only posts of type "post" count towards this cache, and ours never are.
+		$authors = has_action( 'transition_post_status', '__clear_multi_author_cache' );
+
+		add_filter( 'pre_wp_unique_post_slug', $keep_slug, 10, 5 );
+		add_filter( 'add_trashed_suffix_to_trashed_posts', $skip_suffix, 10, 2 );
+		if ( false !== $authors ) {
+			remove_action( 'transition_post_status', '__clear_multi_author_cache', (int) $authors );
+		}
+
 		$item_id = wp_insert_post(
 			array(
 				'post_type'   => self::POST_TYPE,
 				'post_status' => self::STATUS_TRASHED,
-				'post_title'  => wp_slash( $snapshot->name ),
+				'post_title'  => wp_slash( $name ),
+				'post_name'   => $slug,
+				// Given, or core writes one with a second query.
+				'guid'        => 'urn:' . $slug,
 				'post_author' => get_current_user_id(),
 			),
 			true
 		);
 
-		if ( is_wp_error( $item_id ) ) {
-			return 0;
+		remove_filter( 'pre_wp_unique_post_slug', $keep_slug, 10 );
+		remove_filter( 'add_trashed_suffix_to_trashed_posts', $skip_suffix, 10 );
+		if ( false !== $authors ) {
+			add_action( 'transition_post_status', '__clear_multi_author_cache', (int) $authors );
 		}
 
-		update_post_meta( $item_id, self::SNAPSHOT_KEY, wp_slash( $snapshot->to_array() ) );
-		update_post_meta( $item_id, self::TAXONOMY_KEY, $snapshot->taxonomy );
-		update_post_meta( $item_id, self::TERM_KEY, $snapshot->term_id );
-
-		foreach ( $snapshot->object_chunks as $chunk ) {
-			add_post_meta( $item_id, self::OBJECTS_KEY, $chunk );
-		}
-		foreach ( $snapshot->fallback_chunks as $chunk ) {
-			add_post_meta( $item_id, self::FALLBACK_KEY, $chunk );
-		}
-
-		return (int) $item_id;
+		return is_wp_error( $item_id ) ? 0 : (int) $item_id;
 	}
 
 	/**
-	 * Stores a deleted product attribute. Its terms are linked to it with link().
+	 * Writes the meta of a new item with as few queries as its size allows.
+	 *
+	 * @param int                                     $item_id Trash item ID.
+	 * @param array<int, array{0: string, 1: string}> $rows Key and stored value, in order.
+	 * @return bool Whether every row was stored.
+	 */
+	private function insert_meta( int $item_id, array $rows ): bool {
+		$batch = array();
+		$bytes = 0;
+		$ok    = true;
+
+		foreach ( $rows as $index => $row ) {
+			$batch[] = $row;
+			$bytes  += strlen( $row[1] );
+			if ( $bytes >= self::INSERT_BYTES || count( $rows ) - 1 === $index ) {
+				$ok    = $this->insert_rows( $item_id, $batch ) && $ok;
+				$batch = array();
+				$bytes = 0;
+			}
+		}
+
+		wp_cache_delete( $item_id, 'post_meta' );
+
+		return $ok;
+	}
+
+	/**
+	 * Inserts some meta rows, one at a time if the database refuses them together.
+	 *
+	 * @param int                                     $item_id Trash item ID.
+	 * @param array<int, array{0: string, 1: string}> $rows Key and stored value.
+	 * @return bool
+	 */
+	private function insert_rows( int $item_id, array $rows ): bool {
+		global $wpdb;
+
+		$values = array();
+		foreach ( $rows as $row ) {
+			array_push( $values, $item_id, $row[0], $row[1] );
+		}
+		$placeholders = implode( ',', array_fill( 0, count( $rows ), '(%d, %s, %s)' ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders are built from the row count.
+		if ( false !== $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} (post_id, meta_key, meta_value) VALUES {$placeholders}", $values ) ) ) {
+			return true;
+		}
+
+		foreach ( $rows as $row ) {
+			// phpcs:disable WordPress.DB.SlowDBQuery -- An insert, not a query by meta.
+			$single = array(
+				'post_id'    => $item_id,
+				'meta_key'   => $row[0],
+				'meta_value' => $row[1],
+			);
+			// phpcs:enable WordPress.DB.SlowDBQuery
+			if ( false === $wpdb->insert( $wpdb->postmeta, $single ) ) {
+				return false;
+			}
+		}
+		// phpcs:enable
+
+		return true;
+	}
+
+	/**
+	 * Stores a deleted product attribute. Call file_under() so its terms are linked to it.
 	 *
 	 * @param array<string, mixed> $attribute id, slug, label, type, order_by, public, taxonomy and product_count.
 	 * @return int Trash item ID, or 0 on failure.
@@ -241,17 +385,6 @@ final class Trash implements Service {
 			'taxonomy'      => (string) $data['taxonomy'],
 			'product_count' => (int) ( $data['product_count'] ?? 0 ),
 		);
-	}
-
-	/**
-	 * Files a trashed term under the attribute that was deleted with it.
-	 *
-	 * @param int $item_id   Trash item of the term.
-	 * @param int $parent_id Trash item of the attribute.
-	 */
-	public function link( int $item_id, int $parent_id ): void {
-		// A new item has no parent yet, so one insert does it: this runs once per term.
-		add_metadata( 'post', $item_id, self::PARENT_KEY, $parent_id );
 	}
 
 	/**
