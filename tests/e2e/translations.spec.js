@@ -33,6 +33,8 @@ test.describe( 'Polylang', () => {
 		// Polylang adds rewrite rules for its languages.
 		wp( 'rewrite', 'flush', '--hard' );
 		wp( 'site', 'empty', '--yes' );
+		// That removed the languages too, so Polylang must not remember them on a second run.
+		wpEval( "delete_transient( 'pll_languages_list' );" );
 	} );
 
 	test( 'a restored category keeps its language and its translations', () => {
