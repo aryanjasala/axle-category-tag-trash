@@ -25,13 +25,16 @@ test.describe( 'Polylang', () => {
 
 	test.afterAll( () => {
 		try {
-			wp( 'plugin', 'uninstall', 'polylang', '--deactivate' );
+			// Once active, Polylang redirects the next admin request to its setup, which ends any `wp plugin` command.
+			wp( 'plugin', 'uninstall', 'polylang', '--deactivate', '--skip-plugins=polylang' );
 		} catch ( error ) {
 			// It was never installed.
 		}
 		// Polylang adds rewrite rules for its languages.
 		wp( 'rewrite', 'flush', '--hard' );
 		wp( 'site', 'empty', '--yes' );
+		// That removed the languages too, so Polylang must not remember them on a second run.
+		wpEval( "delete_transient( 'pll_languages_list' );" );
 	} );
 
 	test( 'a restored category keeps its language and its translations', () => {

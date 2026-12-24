@@ -73,6 +73,13 @@ final class TrashPage implements Service {
 	private ToolsTabs $tools;
 
 	/**
+	 * Restoring deleted product attributes.
+	 *
+	 * @var AttributeView
+	 */
+	private AttributeView $attributes;
+
+	/**
 	 * Visits to the old addresses of trashed terms.
 	 *
 	 * @var OldAddresses
@@ -89,15 +96,17 @@ final class TrashPage implements Service {
 	/**
 	 * Sets up the screen.
 	 *
-	 * @param Trash        $trash     Trashed terms.
-	 * @param Restorer     $restorer  Restore logic.
-	 * @param Purger       $purger    Purging and emptying.
-	 * @param Merger       $merger    Merging terms.
-	 * @param Redirects    $redirects     Old term addresses that redirect.
-	 * @param OldAddresses $old_addresses Visits to the old addresses of trashed terms.
-	 * @param ToolsTabs    $tools         The Clean up, Duplicates and Move tabs.
+	 * @param Trash         $trash     Trashed terms.
+	 * @param Restorer      $restorer  Restore logic.
+	 * @param Purger        $purger    Purging and emptying.
+	 * @param Merger        $merger    Merging terms.
+	 * @param Redirects     $redirects     Old term addresses that redirect.
+	 * @param OldAddresses  $old_addresses Visits to the old addresses of trashed terms.
+	 * @param ToolsTabs     $tools         The Clean up, Duplicates and Move tabs.
+	 * @param AttributeView $attributes    Restoring deleted product attributes.
 	 */
-	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, ToolsTabs $tools ) {
+	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, ToolsTabs $tools, AttributeView $attributes ) {
+		$this->attributes    = $attributes;
 		$this->tools         = $tools;
 		$this->old_addresses = $old_addresses;
 		$this->redirects     = $redirects;
@@ -341,7 +350,7 @@ final class TrashPage implements Service {
 			<hr class="wp-header-end">
 
 			<?php
-			if ( ! in_array( $view, array( 'merge', 'redirect-old' ), true ) ) {
+			if ( ! in_array( $view, array( 'merge', 'redirect-old', 'attribute' ), true ) ) {
 				$this->render_tabs( in_array( $view, array_merge( array( 'redirects' ), ToolsTabs::VIEWS ), true ) ? $view : 'trash' );
 			}
 
@@ -349,6 +358,9 @@ final class TrashPage implements Service {
 				$this->render_merge();
 			} elseif ( 'redirect-old' === $view ) {
 				$this->render_redirect_old();
+			} elseif ( 'attribute' === $view ) {
+				$this->render_notices();
+				$this->attributes->render();
 			} elseif ( 'redirects' === $view ) {
 				$this->redirects_tab->render();
 			} elseif ( in_array( $view, ToolsTabs::VIEWS, true ) ) {
@@ -1046,6 +1058,11 @@ final class TrashPage implements Service {
 		$added    = Request::text( 'actt_old_redirect' );
 		$taken    = Request::has( 'actt_old_redirect_undone' );
 
+		if ( $this->attributes->print_notice( $notes ) ) {
+			$restored = array();
+			$notes    = array();
+		}
+
 		self::print_restored_notice( $restored, $notes );
 		$this->print_merged_notice( $merged, $merging, $restored ? array() : $notes );
 
@@ -1230,7 +1247,7 @@ final class TrashPage implements Service {
 	public function handle_action(): void {
 		$task  = isset( $_REQUEST['task'] ) ? sanitize_key( wp_unslash( $_REQUEST['task'] ) ) : '';
 		$items = isset( $_REQUEST['items'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['items'] ) ) : '';
-		$form  = in_array( $task, array_merge( array( 'settings', 'old_redirect', 'merge', 'empty' ), ToolsTabs::FORM_TASKS ), true );
+		$form  = in_array( $task, array_merge( array( 'settings', 'old_redirect', 'merge', 'empty', 'attribute_restore' ), ToolsTabs::FORM_TASKS ), true );
 
 		// A form has a nonce for its task, a link one for its task and its items.
 		check_admin_referer( self::ACTION . '_' . $task . ( $form ? '' : '_' . $items ) );
@@ -1268,6 +1285,10 @@ final class TrashPage implements Service {
 
 			case 'empty':
 				$this->empty_trash( $back );
+				break;
+
+			case 'attribute_restore':
+				$this->attributes->handle( $back );
 				break;
 
 			case 'cleanup':
@@ -1410,7 +1431,18 @@ final class TrashPage implements Service {
 	 * @param string $back     URL to return to.
 	 */
 	private function run( string $task, array $item_ids, string $back ): void {
-		$args = array();
+		$args       = array();
+		$attributes = array();
+		foreach ( $item_ids as $key => $item_id ) {
+			if ( $this->trash->attribute( $item_id ) ) {
+				$attributes[] = $item_id;
+				unset( $item_ids[ $key ] );
+			}
+		}
+
+		if ( 'restore' === $task && $attributes ) {
+			$this->attributes->run( $attributes, array_values( $item_ids ), $back );
+		}
 
 		if ( 'restore' === $task ) {
 			// A big batch (Undo after deleting hundreds of terms) finishes in the background.
@@ -1429,6 +1461,12 @@ final class TrashPage implements Service {
 			foreach ( $item_ids as $item_id ) {
 				$snapshot = $this->trash->get( $item_id );
 				if ( $snapshot && $this->trash->user_can_manage( $snapshot, Access::DELETE ) ) {
+					$deleted += (int) $this->trash->delete( $item_id );
+				}
+			}
+			foreach ( $attributes as $item_id ) {
+				$taxonomy = $this->trash->attribute( $item_id )['taxonomy'] ?? '';
+				if ( Access::can( $taxonomy, Access::DELETE ) ) {
 					$deleted += (int) $this->trash->delete( $item_id );
 				}
 			}

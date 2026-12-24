@@ -51,6 +51,7 @@ Posts and pages go to the trash when you delete them. Categories and tags don't:
 - Posts that only got **Uncategorized** because of the delete lose it again
 - **Tools > Category & Tag Trash**: taxonomy tabs, search, bulk restore and delete, Empty trash, and what each restore brings back
 - Kept for **7, 30, 90 or 365 days** (a select at the top of the screen that saves when you change it), then a daily task deletes them for good
+- Delete a WooCommerce product attribute and it goes to the trash as one row, with its terms and the products they were on. Restore creates the attribute again and puts both back, and variations keep their choice. Terms trashed before this get the attribute created again from its slug
 - Big merges and restores run in batches in the background, with a progress bar
 - Each taxonomy's own capabilities decide who sees, restores, deletes or merges its terms
 - Categories, tags, WooCommerce product categories and attributes, and any custom taxonomy with an admin screen

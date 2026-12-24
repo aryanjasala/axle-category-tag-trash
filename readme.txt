@@ -35,6 +35,8 @@ Keeping the same ID matters: navigation blocks, widgets and shortcodes that poin
 
 **What pointed at the term follows it.** Merge or move a term, or delete one with a redirect target, and the Query Loops, Latest Posts blocks and navigation links that used it are pointed at its replacement, and the result says how many changed. Only the opening comment of each changed block is rewritten, a revision of the post is kept, and Undo puts every block back. Theme files and widgets are not rewritten.
 
+**WooCommerce product attributes come back too.** Deleting "Colour" under Products > Attributes deletes every one of its terms. The plugin keeps the attribute and its terms as one row in the trash. Restore creates the attribute again, puts the terms back on their products, and variations keep the choice they had. A product you edited and saved in between may need the attribute added again, and the restore lists those products. Terms trashed by an earlier version can be restored by creating the attribute again from its slug.
+
 **Old links keep working.** Change a category's slug, move it under another parent, or merge it, and its old address sends visitors and search engines to the new one with a 301 redirect, instead of a 404. Feeds and numbered pages of the old address are sent along. The **Redirects** tab on Tools > Category & Tag Trash lists each old address with its new address, why it redirects, since when and how many times it was used. Remove one and use Undo if that was a mistake. To redirect a term you are about to delete, pick a target under "If this term is deleted" on its edit screen. If you rename a term twice, the first old address goes straight to the last one, so redirects never chain.
 
 **Deleted terms that still get visits.** When people land on the old address of a deleted category and get a 404, its trash row says so: "Old address visited 42 times this week". Choose "Redirect its old address..." on the row to send it to another term or to an address on your site, and use Undo if that was a mistake. Only addresses of trashed terms are counted, known bots are skipped, and a visit never writes to the database every time. Site Health tells you when a deleted term's address keeps getting visits. Counts and the redirect form only show to people who may change that taxonomy.
@@ -79,6 +81,10 @@ Free and open source under the GPL. No pro version, no upsells, no ads in wp-adm
 Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for running WordPress sites safely.
 
 == Frequently Asked Questions ==
+
+= I deleted a WooCommerce attribute. Can I get it back? =
+
+Yes, if this plugin was active when you deleted it. Open Tools > Category & Tag Trash, choose Restore on the attribute's row and read the preview. You need permission to manage product terms. Attributes typed into a single product are not kept, and deleted products are not restored.
 
 = I deleted a category by mistake and my posts moved to Uncategorized. Can I undo it? =
 

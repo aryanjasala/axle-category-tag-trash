@@ -9,6 +9,10 @@
 | `axle_category_tag_trash_retention_days` | filter | `( int $days )`. Days a trashed term is kept. Wins over the setting on the screen |
 | `axle_category_tag_trash_retention_choices` | filter | `( int[] $days )`. Periods offered on the screen. Default 7, 30, 90 and 365 |
 | `axle_category_tag_trash_undo_seconds` | filter | `( int $seconds )`. How long the Undo notice after a bulk delete stays. Default 300 |
+| `axle_category_tag_trash_keep_attribute` | filter | `( bool $keep, array $attribute )`. Whether a deleted WooCommerce product attribute is kept as one item. `$attribute` has `id`, `slug`, `label`, `type`, `order_by`, `public`, `taxonomy` and `product_count`. When `false`, its terms still go to the trash one by one |
+| `axle_category_tag_trash_attribute_args` | filter | `( array $args, array $attribute )`. What a restored attribute is created with, the arguments of `wc_create_attribute()`. The slug cannot be changed, products find the attribute by it |
+| `axle_category_tag_trash_attribute_trashed` | action | `( int $item_id, array $attribute )`. A deleted attribute and its terms landed in the trash |
+| `axle_category_tag_trash_attribute_restored` | action | `( int $attribute_id, string $taxonomy, array $stats )`. An attribute is back. `$stats` holds `restored` (term IDs), `notes`, `errors`, `queued` (terms left for WP-Cron) and `edited` (up to 20 products that need the attribute added again) |
 | `axle_category_tag_trash_trashed` | action | `( int $item_id, Snapshot $snapshot )`. A deleted term landed in the trash |
 | `axle_category_tag_trash_deleted` | action | `( int $item_id, Snapshot $snapshot )`. A trashed term is about to be deleted for good: Empty trash, Delete permanently or the daily clean-up. Not on restore |
 | `axle_category_tag_trash_purged` | action | `( int $deleted )`. The daily clean-up deleted this many expired terms |
@@ -122,7 +126,7 @@ No ability changes anything. Restoring, deleting for good, merging and redirects
 ```sh
 wp axle-category-tag-trash list [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
 wp axle-category-tag-trash merge <source> <target> --taxonomy=<taxonomy> [--children=target|parent] [--dry-run]
-wp axle-category-tag-trash restore <id>...
+wp axle-category-tag-trash restore <id>... [--into-existing] [--create-attribute]
 wp axle-category-tag-trash delete <id>...
 wp axle-category-tag-trash delete --all [--yes]
 wp axle-category-tag-trash redirects list [--taxonomy=<taxonomy>] [--format=table|csv|json|count|ids]
@@ -143,6 +147,8 @@ wp axle-category-tag-trash checkpoint list|create|diff|restore|delete [<id>] [--
 `cleanup`, `duplicates --merge` and `move` print how to undo: `restore <ids>` for the first two, `move-undo <id>` for a move.
 
 `<id>` is the trash item ID from `wp axle-category-tag-trash list`, not the term ID. `restore` re-attaches every object in the same run, even for a term on a million posts, and also finishes a restore that is running in the background.
+
+A deleted WooCommerce attribute is one row of kind `attribute` in `list`, and `restore <id>` creates it again and restores its terms. `--into-existing` restores the terms into an attribute that has the slug now. `--create-attribute` is for a term of an attribute deleted before attributes were kept: it creates the attribute from the slug and restores every such term.
 
 `merge` takes term IDs or slugs, moves every post in the same run and prints the trash item to restore for an undo. `--dry-run` shows what would happen and changes nothing. Run it again for a merge that stopped, and it carries on where it was.
 
@@ -236,6 +242,8 @@ Each trashed term is an `axle_ctt_item` post (hidden, not exported, kept when it
 | Meta key | What |
 | --- | --- |
 | `_axle_category_tag_trash_snapshot` | the term row, meta, children, menu links, object count and a sample of object IDs |
+| `_axle_category_tag_trash_attribute` | on a deleted WooCommerce attribute: its ID, slug, label, type, sort order, archive setting and the number of products |
+| `_axle_category_tag_trash_parent` | on a term of a deleted attribute: the trash item of that attribute. One row per filed term |
 | `_axle_category_tag_trash_objects` | one row per 1,000 objects, packed as `id:order,id:order` |
 | `_axle_category_tag_trash_fallback` | one row per 1,000 objects that only had this term, packed as `id,id` |
 | `_axle_category_tag_trash_restore_state` | where a background restore is up to |
