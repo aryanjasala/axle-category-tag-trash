@@ -11,6 +11,7 @@ use AryanX\Axle\CategoryTagTrash\Access;
 use AryanX\Axle\CategoryTagTrash\Checkpoints;
 use AryanX\Axle\CategoryTagTrash\Cleanup;
 use AryanX\Axle\CategoryTagTrash\Duplicates;
+use AryanX\Axle\CategoryTagTrash\Integrations\WooAttributes;
 use AryanX\Axle\CategoryTagTrash\Merger;
 use AryanX\Axle\CategoryTagTrash\Mover;
 use AryanX\Axle\CategoryTagTrash\OldAddresses;
@@ -90,6 +91,13 @@ final class Command {
 	private Checkpoints $checkpoints;
 
 	/**
+	 * Deleted product attributes.
+	 *
+	 * @var WooAttributes
+	 */
+	private WooAttributes $attributes;
+
+	/**
 	 * Moving terms between taxonomies.
 	 *
 	 * @var Mover
@@ -99,18 +107,20 @@ final class Command {
 	/**
 	 * Sets up the command.
 	 *
-	 * @param Trash        $trash     Trashed terms.
-	 * @param Restorer     $restorer  Restore logic.
-	 * @param Purger       $purger    Purging and emptying.
-	 * @param Merger       $merger    Merging terms.
-	 * @param Redirects    $redirects     Old term addresses that redirect.
-	 * @param OldAddresses $old_addresses Visits to the old addresses of trashed terms.
-	 * @param Cleanup      $cleanup       Clean-up of unused terms.
-	 * @param Duplicates   $duplicates    Near-duplicate terms.
-	 * @param Mover        $mover         Moving terms between taxonomies.
-	 * @param Checkpoints  $checkpoints   Checkpoints of a taxonomy.
+	 * @param Trash         $trash     Trashed terms.
+	 * @param Restorer      $restorer  Restore logic.
+	 * @param Purger        $purger    Purging and emptying.
+	 * @param Merger        $merger    Merging terms.
+	 * @param Redirects     $redirects     Old term addresses that redirect.
+	 * @param OldAddresses  $old_addresses Visits to the old addresses of trashed terms.
+	 * @param Cleanup       $cleanup       Clean-up of unused terms.
+	 * @param Duplicates    $duplicates    Near-duplicate terms.
+	 * @param Mover         $mover         Moving terms between taxonomies.
+	 * @param Checkpoints   $checkpoints   Checkpoints of a taxonomy.
+	 * @param WooAttributes $attributes    Deleted product attributes.
 	 */
-	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, Cleanup $cleanup, Duplicates $duplicates, Mover $mover, Checkpoints $checkpoints ) {
+	public function __construct( Trash $trash, Restorer $restorer, Purger $purger, Merger $merger, Redirects $redirects, OldAddresses $old_addresses, Cleanup $cleanup, Duplicates $duplicates, Mover $mover, Checkpoints $checkpoints, WooAttributes $attributes ) {
+		$this->attributes    = $attributes;
 		$this->checkpoints   = $checkpoints;
 		$this->cleanup       = $cleanup;
 		$this->duplicates    = $duplicates;
@@ -149,6 +159,7 @@ final class Command {
 			$found   = $this->trash->find(
 				array(
 					'taxonomy' => Access::taxonomy_name( $assoc_args['taxonomy'] ?? '' ),
+					'kind'     => 'list',
 					'per_page' => Trash::MAX_PER_PAGE,
 					'page'     => $page++,
 				)
@@ -165,10 +176,24 @@ final class Command {
 
 		$rows = array();
 		foreach ( $ids as $item_id ) {
-			$snapshot = $this->trash->get( $item_id );
+			$snapshot  = $this->trash->get( $item_id );
+			$attribute = $snapshot ? null : $this->trash->attribute( $item_id );
+			if ( $attribute ) {
+				$rows[] = array(
+					'id'          => $item_id,
+					'kind'        => 'attribute',
+					'term_id'     => 0,
+					'name'        => $attribute['label'],
+					'taxonomy'    => $attribute['taxonomy'],
+					'objects'     => $attribute['product_count'],
+					'merged_into' => 0,
+					'deleted'     => get_post_field( 'post_date_gmt', $item_id ),
+				);
+			}
 			if ( $snapshot ) {
 				$rows[] = array(
 					'id'          => $item_id,
+					'kind'        => 'term',
 					'term_id'     => $snapshot->term_id,
 					'name'        => $snapshot->name,
 					'taxonomy'    => $snapshot->taxonomy,
@@ -179,7 +204,7 @@ final class Command {
 			}
 		}
 
-		\WP_CLI\Utils\format_items( $format, $rows, array( 'id', 'term_id', 'name', 'taxonomy', 'objects', 'merged_into', 'deleted' ) );
+		\WP_CLI\Utils\format_items( $format, $rows, array( 'id', 'kind', 'term_id', 'name', 'taxonomy', 'objects', 'merged_into', 'deleted' ) );
 	}
 
 	/**
@@ -533,13 +558,34 @@ final class Command {
 	 * ## OPTIONS
 	 *
 	 * <id>...
-	 * : Trash item IDs from `wp axle-category-tag-trash list`.
+	 * : Trash item IDs from `wp axle-category-tag-trash list`. The ID of a deleted product
+	 * attribute restores the attribute with all its terms.
 	 *
-	 * @param array $args Positional arguments.
+	 * [--into-existing]
+	 * : For a deleted attribute whose slug is in use again: restore its terms into that attribute.
+	 *
+	 * [--create-attribute]
+	 * : For a term of an attribute that was deleted before attributes were kept: create the
+	 * attribute again and restore every such term of it.
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
 	 */
-	public function restore( array $args ): void {
+	public function restore( array $args, array $assoc_args = array() ): void {
 		$failed = 0;
 		foreach ( $args as $item_id ) {
+			if ( $this->trash->attribute( (int) $item_id ) ) {
+				$into    = ! empty( $assoc_args['into-existing'] );
+				$failed += (int) ! $this->report_attribute( $item_id, $this->attributes->restore( (int) $item_id, $into, true ) );
+				continue;
+			}
+
+			$snapshot = $this->trash->get( (int) $item_id );
+			if ( ! empty( $assoc_args['create-attribute'] ) && $snapshot && ! taxonomy_exists( $snapshot->taxonomy ) ) {
+				$failed += (int) ! $this->report_attribute( $item_id, $this->attributes->restore_orphans( $snapshot->taxonomy, true ) );
+				continue;
+			}
+
 			$result = $this->restorer->restore( (int) $item_id, true );
 			if ( is_wp_error( $result ) ) {
 				\WP_CLI::warning( $item_id . ': ' . $result->get_error_message() );
@@ -556,6 +602,33 @@ final class Command {
 		if ( $failed ) {
 			\WP_CLI::error( sprintf( '%d of %d terms were not restored.', $failed, count( $args ) ) );
 		}
+	}
+
+	/**
+	 * Prints how an attribute restore went.
+	 *
+	 * @param string $item_id Trash item ID asked for.
+	 * @param mixed  $result  Result of WooAttributes, an array or a WP_Error.
+	 * @return bool Whether everything came back.
+	 */
+	private function report_attribute( $item_id, $result ): bool {
+		if ( is_wp_error( $result ) ) {
+			\WP_CLI::warning( $item_id . ': ' . $result->get_error_message() );
+			return false;
+		}
+
+		foreach ( $result['errors'] as $error ) {
+			\WP_CLI::warning( $error );
+		}
+		\WP_CLI::success( sprintf( 'Restored the attribute with %d terms.', count( $result['restored'] ) ) );
+		foreach ( $result['notes'] as $note ) {
+			\WP_CLI::line( '  ' . $note );
+		}
+		if ( $result['edited'] ) {
+			\WP_CLI::line( '  Product IDs: ' . implode( ', ', $result['edited'] ) );
+		}
+
+		return ! $result['errors'];
 	}
 
 	/**
