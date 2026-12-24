@@ -155,7 +155,7 @@ final class Purger implements Service {
 				$scope + array(
 					'kind'     => 'all',
 					'per_page' => min( self::BATCH, $limit - $deleted ),
-				) 
+				)
 			)['ids'];
 			if ( ! $ids ) {
 				break;
@@ -176,7 +176,7 @@ final class Purger implements Service {
 			$scope + array(
 				'kind'     => 'all',
 				'per_page' => 1,
-			) 
+			)
 		)['total'];
 		if ( $remaining && null === $taxonomies && ! wp_next_scheduled( self::EMPTY_HOOK ) ) {
 			wp_schedule_single_event( time(), self::EMPTY_HOOK );
