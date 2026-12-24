@@ -45,6 +45,16 @@ final class Restorer implements Service {
 	public const WAITING_META = '_axle_category_tag_trash_waiting_parent';
 
 	/**
+	 * On a recreated menu item: an ID it had before, one row each.
+	 */
+	public const MENU_WAS_META = '_axle_category_tag_trash_menu_was';
+
+	/**
+	 * On a recreated menu item that sat under a link not back yet: that link's ID.
+	 */
+	public const MENU_WANTS_META = '_axle_category_tag_trash_menu_wants';
+
+	/**
 	 * On a trashed term: give its objects to the term that now has its slug, instead of making a second one.
 	 */
 	public const INTO_KEY = '_axle_category_tag_trash_into_existing';
@@ -737,6 +747,9 @@ final class Restorer implements Service {
 			if ( 'objects' === $state['phase'] ) {
 				$pairs = Snapshot::unpack_pairs( $chunk[0] );
 				$ids   = $this->attach( $snapshot, (int) $state['term_id'], (int) $state['tt_id'], $pairs );
+				if ( empty( $state['target_tt_id'] ) ) {
+					$this->drop_later_fallback( $item_id, $snapshot, (int) $state['term_id'], (int) $state['tt_id'], $ids );
+				}
 				if ( count( $object_ids ) < self::REPORTED_IDS ) {
 					$object_ids = array_merge( $object_ids, array_slice( $ids, 0, self::REPORTED_IDS - count( $object_ids ) ) );
 				}
@@ -879,12 +892,51 @@ final class Restorer implements Service {
 	 * @param int[]    $ids      Objects that only had this term.
 	 */
 	private function drop_fallback( Snapshot $snapshot, int $term_id, int $tt_id, array $ids ): void {
+		foreach ( $this->only_default_besides( $snapshot, $term_id, $tt_id, $ids ) as $object_id ) {
+			wp_remove_object_terms( $object_id, $snapshot->default_term, $snapshot->taxonomy );
+		}
+	}
+
+	/**
+	 * Takes back a default term that a later delete gave out.
+	 *
+	 * An object can hold two terms that are both deleted, a parent and a child. The
+	 * one deleted last leaves it with nothing, so only that item knows about the
+	 * default. Whichever of the two is restored first takes it back.
+	 *
+	 * @param int      $item_id  Trash item being restored.
+	 * @param Snapshot $snapshot Its snapshot.
+	 * @param int      $term_id  Restored term ID.
+	 * @param int      $tt_id    Restored term taxonomy ID.
+	 * @param int[]    $ids      Objects just re-attached.
+	 */
+	private function drop_later_fallback( int $item_id, Snapshot $snapshot, int $term_id, int $tt_id, array $ids ): void {
+		$held = $this->only_default_besides( $snapshot, $term_id, $tt_id, $ids );
+		if ( ! $held ) {
+			return;
+		}
+
+		foreach ( $this->trash->fallen_since( $item_id, $snapshot->taxonomy, $held ) as $object_id ) {
+			wp_remove_object_terms( $object_id, $snapshot->default_term, $snapshot->taxonomy );
+		}
+	}
+
+	/**
+	 * Objects whose terms in the taxonomy are exactly the default one and the restored one.
+	 *
+	 * @param Snapshot $snapshot Trashed term.
+	 * @param int      $term_id  Restored term ID.
+	 * @param int      $tt_id    Restored term taxonomy ID.
+	 * @param int[]    $ids      Objects to look at.
+	 * @return int[]
+	 */
+	private function only_default_besides( Snapshot $snapshot, int $term_id, int $tt_id, array $ids ): array {
 		global $wpdb;
 
 		$default = $snapshot->default_term;
 		$term    = $default && $default !== $term_id ? get_term( $default, $snapshot->taxonomy ) : null;
 		if ( ! $term instanceof \WP_Term || ! $ids ) {
-			return;
+			return array();
 		}
 
 		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
@@ -901,9 +953,7 @@ final class Restorer implements Service {
 		);
 		// phpcs:enable
 
-		foreach ( $matched as $object_id ) {
-			wp_remove_object_terms( (int) $object_id, $default, $snapshot->taxonomy );
-		}
+		return array_map( 'intval', $matched );
 	}
 
 	/**
@@ -1138,6 +1188,15 @@ final class Restorer implements Service {
 				continue;
 			}
 
+			// The link it sat under may be gone, or back under another ID.
+			$parent_id = (int) $link['parent_id'];
+			$waits_for = 0;
+			if ( $parent_id && ! get_post( $parent_id ) ) {
+				$found     = $this->menu_items_marked( self::MENU_WAS_META, array( $parent_id ), (int) $link['menu_id'] );
+				$waits_for = $found ? 0 : $parent_id;
+				$parent_id = $found ? $found[0] : 0;
+			}
+
 			// Core unslashes what it is given, so a backslash in a label needs slashing to survive.
 			$item_id = wp_update_nav_menu_item(
 				$link['menu_id'],
@@ -1154,7 +1213,7 @@ final class Restorer implements Service {
 						'menu-item-classes'     => implode( ' ', $link['classes'] ),
 						'menu-item-xfn'         => $link['xfn'],
 						'menu-item-position'    => $link['position'],
-						'menu-item-parent-id'   => $link['parent_id'] && get_post( $link['parent_id'] ) ? $link['parent_id'] : 0,
+						'menu-item-parent-id'   => $parent_id,
 						'menu-item-status'      => 'publish',
 					)
 				)
@@ -1177,6 +1236,11 @@ final class Restorer implements Service {
 
 			++$restored;
 
+			if ( $waits_for ) {
+				add_post_meta( $item_id, self::MENU_WANTS_META, $waits_for );
+			}
+			$this->adopt_menu_items( $link, (int) $item_id );
+
 			foreach ( $link['children'] as $child_id ) {
 				if ( (int) get_post_meta( $child_id, '_menu_item_menu_item_parent', true ) === (int) $link['id'] ) {
 					update_post_meta( $child_id, '_menu_item_menu_item_parent', (string) $item_id );
@@ -1185,6 +1249,68 @@ final class Restorer implements Service {
 		}
 
 		return $restored;
+	}
+
+	/**
+	 * Marks a recreated menu link with the IDs it had, and puts the links that were restored before it back under it.
+	 *
+	 * A link someone has placed under another one since is left there.
+	 *
+	 * @param array<string, mixed> $link    Saved menu link.
+	 * @param int                  $item_id The new menu item.
+	 */
+	private function adopt_menu_items( array $link, int $item_id ): void {
+		$old_ids = array_values( array_filter( array_map( 'intval', array_merge( array( $link['id'] ?? 0 ), (array) ( $link['was'] ?? array() ) ) ) ) );
+		if ( ! $old_ids ) {
+			return;
+		}
+
+		foreach ( $old_ids as $old_id ) {
+			add_post_meta( $item_id, self::MENU_WAS_META, $old_id );
+		}
+
+		foreach ( $this->menu_items_marked( self::MENU_WANTS_META, $old_ids, (int) $link['menu_id'] ) as $child_id ) {
+			if ( ! (int) get_post_meta( $child_id, '_menu_item_menu_item_parent', true ) ) {
+				update_post_meta( $child_id, '_menu_item_menu_item_parent', (string) $item_id );
+			}
+			delete_post_meta( $child_id, self::MENU_WANTS_META );
+		}
+	}
+
+	/**
+	 * Items of a menu that carry one of some former menu item IDs under a key.
+	 *
+	 * @param string $key     MENU_WAS_META or MENU_WANTS_META.
+	 * @param int[]  $old_ids Former IDs.
+	 * @param int    $menu_id Menu ID.
+	 * @return int[]
+	 */
+	private function menu_items_marked( string $key, array $old_ids, int $menu_id ): array {
+		$found = get_posts(
+			array(
+				'post_type'   => 'nav_menu_item',
+				'post_status' => 'any',
+				'numberposts' => Snapshotter::menu_link_limit(),
+				'fields'      => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Only during a restore of a menu link.
+				'meta_query'  => array(
+					array(
+						'key'     => $key,
+						'value'   => array_map( 'strval', $old_ids ),
+						'compare' => 'IN',
+					),
+				),
+			)
+		);
+
+		return array_values(
+			array_filter(
+				array_map( 'intval', $found ),
+				static function ( int $id ) use ( $menu_id ): bool {
+					return is_object_in_term( $id, 'nav_menu', $menu_id );
+				}
+			)
+		);
 	}
 
 	/**

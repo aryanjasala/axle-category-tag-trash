@@ -560,6 +560,57 @@ final class Trash implements Service {
 	}
 
 	/**
+	 * Which of some objects got the default term from a term deleted after this item's one, and still in the trash.
+	 *
+	 * @param int    $item_id    Trash item ID. Later deletes have higher IDs.
+	 * @param string $taxonomy   Taxonomy name.
+	 * @param int[]  $object_ids Objects to look for.
+	 * @return int[]
+	 */
+	public function fallen_since( int $item_id, string $taxonomy, array $object_ids ): array {
+		global $wpdb;
+
+		$wanted = array_fill_keys( array_map( 'intval', $object_ids ), true );
+		$found  = array();
+		$after  = 0;
+
+		do {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Paged read, during a restore only.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT m.meta_id, m.meta_value FROM {$wpdb->postmeta} m
+					INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type = %s AND p.post_status IN ( %s, %s )
+					INNER JOIN {$wpdb->postmeta} t ON t.post_id = p.ID AND t.meta_key = %s AND t.meta_value = %s
+					WHERE m.meta_key = %s AND m.post_id > %d AND m.meta_id > %d ORDER BY m.meta_id ASC LIMIT 100",
+					self::POST_TYPE,
+					self::STATUS_TRASHED,
+					self::STATUS_RESTORING,
+					self::TAXONOMY_KEY,
+					$taxonomy,
+					self::FALLBACK_KEY,
+					$item_id,
+					$after
+				),
+				ARRAY_N
+			);
+
+			$rows = (array) $rows;
+			$full = 100 === count( $rows );
+			foreach ( $rows as $row ) {
+				$after = (int) $row[0];
+				foreach ( Snapshot::unpack_ids( (string) $row[1] ) as $id ) {
+					if ( isset( $wanted[ $id ] ) ) {
+						$found[] = $id;
+						unset( $wanted[ $id ] );
+					}
+				}
+			}
+		} while ( $wanted && $full );
+
+		return $found;
+	}
+
+	/**
 	 * Number of packed chunk rows stored for a trash item.
 	 *
 	 * @param int    $item_id Trash item ID.

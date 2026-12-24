@@ -596,6 +596,8 @@ final class Snapshotter implements Service {
 				'target'      => (string) get_post_meta( $item->ID, '_menu_item_target', true ),
 				'classes'     => array_values( array_filter( (array) get_post_meta( $item->ID, '_menu_item_classes', true ) ) ),
 				'xfn'         => (string) get_post_meta( $item->ID, '_menu_item_xfn', true ),
+				// IDs this link had before earlier restores, so links still waiting for one of them find it.
+				'was'         => array_map( 'intval', (array) get_post_meta( $item->ID, Restorer::MENU_WAS_META, false ) ),
 				'children'    => array_map(
 					'intval',
 					get_posts(
