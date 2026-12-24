@@ -162,7 +162,7 @@ test.describe( 'Old term links keep working', () => {
 		expect( paths() ).toEqual( [] );
 		expect( ( await hit( request, '/category/tab-before/' ) ).status ).toBe( 404 );
 
-		await page.getByRole( 'link', { name: 'Undo' } ).click();
+		await page.getByRole( 'link', { name: 'Undo', exact: true } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Put back 1 redirect.' );
 		expect( paths() ).toEqual( [ 'category/tab-before' ] );
 		await expect( page.locator( '.actt-redirects tbody tr td' ).nth( 4 ) ).toContainText( '1' );

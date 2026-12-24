@@ -9,6 +9,7 @@ namespace AryanX\Axle\CategoryTagTrash;
 
 use AryanX\Axle\CategoryTagTrash\Admin\AttributeView;
 use AryanX\Axle\CategoryTagTrash\Admin\DeleteCheck;
+use AryanX\Axle\CategoryTagTrash\Admin\FamilyLine;
 use AryanX\Axle\CategoryTagTrash\Admin\TermScreen;
 use AryanX\Axle\CategoryTagTrash\Admin\ToolsTabs;
 use AryanX\Axle\CategoryTagTrash\Admin\TrashPage;
@@ -236,6 +237,7 @@ final class Plugin {
 			$attributes,
 			$view,
 			new References( new Usage() ),
+			new FamilyLine(),
 		);
 
 		foreach ( $services as $service ) {

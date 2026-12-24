@@ -96,6 +96,8 @@
 | `axle_category_tag_trash_checkpoint_restored` | action | `( int $id, string $taxonomy, array $stats )`. Went back to a checkpoint. `$stats` holds recreated, updated, gained, lost, notes and the ID of the checkpoint taken first |
 | `axle_category_tag_trash_move_undone` | action | `( string $id, string $from, string $to, int[] $term_ids )`. A move was undone |
 | `axle_category_tag_trash_redirected` | action | `( string $path, string $url, array $entry )`. Just before a request is redirected |
+| `axle_category_tag_trash_works_with` | filter | `( array $pair )`. The "Works well with Activity Log with Undo" line above the footer: `name`, `url` and `text`, where `%s` becomes the linked name. It is hidden once that plugin is active. Return an empty array to hide it always |
+| `axle_category_tag_trash_before_footer` | action | Fires above the footer of the plugin's own screens |
 
 ```php
 // Never keep deleted tags.
