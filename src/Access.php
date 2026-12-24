@@ -46,7 +46,17 @@ final class Access {
 	 * @return string Lower case key, or an empty string.
 	 */
 	public static function taxonomy_name( $value ): string {
-		return is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		// A product attribute named in a non-Latin script keeps its letters in the taxonomy name.
+		$name = (string) $value;
+		if ( 0 === strpos( $name, 'pa_' ) && preg_match( '/[^\x00-\x7F]/', $name ) ) {
+			return sanitize_text_field( $name );
+		}
+
+		return sanitize_key( $name );
 	}
 
 	/**
@@ -65,6 +75,12 @@ final class Access {
 			$allowed = true;
 			foreach ( self::NEEDS[ $context ] as $cap ) {
 				$allowed = $allowed && ! empty( $object->cap->{$cap} ) && current_user_can( $object->cap->{$cap} );
+			}
+		} elseif ( 0 === strpos( $taxonomy, 'pa_' ) && function_exists( 'wc_delete_attribute' ) ) {
+			// A deleted product attribute: its terms stay with the people who manage attributes.
+			$allowed = true;
+			foreach ( self::NEEDS[ $context ] as $cap ) {
+				$allowed = $allowed && self::MERGE !== $context && current_user_can( str_replace( '_terms', '_product_terms', $cap ) );
 			}
 		} else {
 			// A taxonomy that is not registered (its plugin is off) has no capabilities of its own.
