@@ -547,11 +547,8 @@ final class Restorer implements Service {
 	 */
 	private function repair( int $item_id, Snapshot $snapshot, \WP_Term $term, bool $finish_now ): array {
 		foreach ( $snapshot->meta as $key => $values ) {
-			if ( self::WAITING_META === (string) $key || metadata_exists( 'term', $snapshot->term_id, (string) $key ) ) {
-				continue;
-			}
-			foreach ( (array) $values as $value ) {
-				add_term_meta( $snapshot->term_id, wp_slash( (string) $key ), wp_slash( maybe_unserialize( $value ) ) );
+			if ( self::WAITING_META !== (string) $key ) {
+				$this->complete_meta( $snapshot->term_id, (string) $key, array_map( 'maybe_unserialize', (array) $values ) );
 			}
 		}
 		$this->restore_children( $snapshot, $snapshot->term_id );
@@ -562,6 +559,38 @@ final class Restorer implements Service {
 		do_action( 'axle_category_tag_trash_restored', $snapshot->term_id, $snapshot->taxonomy, $snapshot, array() );
 
 		return $result;
+	}
+
+	/**
+	 * Puts back a meta key of which a delete had removed some or all values.
+	 *
+	 * A key holding anything that was not saved has been changed since, and is left alone.
+	 *
+	 * @param int     $term_id Term ID.
+	 * @param string  $key     Meta key.
+	 * @param mixed[] $saved   Saved values, in order.
+	 */
+	private function complete_meta( int $term_id, string $key, array $saved ): void {
+		$there = (array) get_term_meta( $term_id, $key, false );
+		if ( $there ) {
+			$missing = array_map( 'maybe_serialize', $saved );
+			foreach ( $there as $value ) {
+				$at = array_search( maybe_serialize( $value ), $missing, true );
+				if ( false === $at ) {
+					return;
+				}
+				unset( $missing[ $at ] );
+			}
+			if ( ! $missing ) {
+				return;
+			}
+			// Core removes one value at a time: write them all again, in their old order.
+			delete_term_meta( $term_id, wp_slash( $key ) );
+		}
+
+		foreach ( $saved as $value ) {
+			add_term_meta( $term_id, wp_slash( $key ), wp_slash( $value ) );
+		}
 	}
 
 	/**

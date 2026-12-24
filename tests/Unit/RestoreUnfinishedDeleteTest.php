@@ -71,7 +71,11 @@ final class RestoreUnfinishedDeleteTest extends TestCase {
 		$snapshot->taxonomy         = 'post_tag';
 		$snapshot->name             = 'Red';
 		$snapshot->slug             = 'red';
-		$snapshot->meta             = array( 'colour' => array( 'red' ) );
+		$snapshot->meta             = array(
+			'colour' => array( 'red' ),
+			'many'   => array( 'one', 'two' ),
+			'kept'   => array( 'saved' ),
+		);
 
 		Functions\when( 'taxonomy_exists' )->justReturn( true );
 		Functions\when( 'wp_cache_delete' )->justReturn( true );
@@ -91,10 +95,26 @@ final class RestoreUnfinishedDeleteTest extends TestCase {
 				)
 			)
 		);
-		Functions\when( 'metadata_exists' )->justReturn( false );
+		// One of the two values of "many" was already removed, and "kept" was changed since.
+		Functions\when( 'get_term_meta' )->alias(
+			static function ( $id, $key ) {
+				$there = array(
+					'many' => array( 'two' ),
+					'kept' => array( 'edited' ),
+				);
+				return $there[ $key ] ?? array();
+			}
+		);
+		Functions\when( 'maybe_serialize' )->returnArg();
 		Functions\when( 'maybe_unserialize' )->returnArg();
 		Functions\when( 'wp_slash' )->returnArg();
-		Functions\expect( 'add_term_meta' )->once()->with( 5, 'colour', 'red' );
+		$added = array();
+		Functions\when( 'add_term_meta' )->alias(
+			static function ( $id, $key, $value ) use ( &$added ) {
+				$added[] = "$key=$value";
+			}
+		);
+		Functions\expect( 'delete_term_meta' )->once()->with( 5, 'many' );
 		Functions\when( 'wp_defer_term_counting' )->justReturn( true );
 		Functions\when( 'wp_update_term_count_now' )->justReturn( true );
 		Functions\when( 'clean_term_cache' )->justReturn( true );
@@ -105,6 +125,7 @@ final class RestoreUnfinishedDeleteTest extends TestCase {
 		$result = ( new Restorer( new Trash( new Settings() ) ) )->restore( 90 );
 
 		$this->assertSame( 5, $result['term_id'] );
+		$this->assertSame( array( 'colour=red', 'many=one', 'many=two' ), $added );
 		$this->assertSame( array(), $wpdb->inserted );
 	}
 }
