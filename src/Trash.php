@@ -145,6 +145,15 @@ final class Trash implements Service {
 	}
 
 	/**
+	 * Whether deleted product attributes are kept: whether WooCommerce is running.
+	 *
+	 * @return bool
+	 */
+	public function supports_attributes(): bool {
+		return function_exists( 'wc_delete_attribute' );
+	}
+
+	/**
 	 * Stores a snapshot.
 	 *
 	 * @param Snapshot $snapshot Deleted term.
@@ -521,18 +530,6 @@ final class Trash implements Service {
 		}
 
 		$meta_query = array();
-		$kind       = (string) ( $args['kind'] ?? 'terms' );
-		if ( 'terms' === $kind ) {
-			$meta_query[] = array(
-				'key'     => self::TERM_KEY,
-				'compare' => 'EXISTS',
-			);
-		} elseif ( 'list' === $kind && empty( $args['search'] ) ) {
-			$meta_query[] = array(
-				'key'     => self::PARENT_KEY,
-				'compare' => 'NOT EXISTS',
-			);
-		}
 		if ( ! empty( $args['taxonomies'] ) ) {
 			$meta_query[] = array(
 				'key'     => self::TAXONOMY_KEY,
@@ -550,6 +547,19 @@ final class Trash implements Service {
 			$meta_query[] = array(
 				'key'   => self::TERM_KEY,
 				'value' => (int) $args['term_id'],
+			);
+		}
+
+		$kind = (string) ( $args['kind'] ?? 'terms' );
+		if ( 'terms' === $kind ) {
+			$meta_query[] = array(
+				'key'     => self::TERM_KEY,
+				'compare' => 'EXISTS',
+			);
+		} elseif ( 'list' === $kind && empty( $args['search'] ) ) {
+			$meta_query[] = array(
+				'key'     => self::PARENT_KEY,
+				'compare' => 'NOT EXISTS',
 			);
 		}
 

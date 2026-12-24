@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\CategoryTagTrash;
 
+use AryanX\Axle\CategoryTagTrash\Admin\AttributeView;
 use AryanX\Axle\CategoryTagTrash\Admin\DeleteCheck;
 use AryanX\Axle\CategoryTagTrash\Admin\TermScreen;
 use AryanX\Axle\CategoryTagTrash\Admin\ToolsTabs;
@@ -14,6 +15,7 @@ use AryanX\Axle\CategoryTagTrash\Admin\TrashPage;
 use AryanX\Axle\CategoryTagTrash\Cli\Command;
 use AryanX\Axle\CategoryTagTrash\Health\SiteHealth;
 use AryanX\Axle\CategoryTagTrash\Integrations\Polylang;
+use AryanX\Axle\CategoryTagTrash\Integrations\WooAttributes;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -211,6 +213,9 @@ final class Plugin {
 	 * Registers the services.
 	 */
 	private function register(): void {
+		$attributes = new WooAttributes( $this->trash, $this->restorer );
+		$view       = new AttributeView( $this->trash, $attributes, $this->restorer );
+
 		$services = array(
 			$this->trash,
 			$this->restorer,
@@ -222,12 +227,14 @@ final class Plugin {
 			new HitCounter(),
 			$this->old_addresses,
 			$this->duplicates,
-			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ) ),
+			new TrashPage( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, new ToolsTabs( $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ), $view ),
 			new TermScreen( $this->trash, $this->restorer ),
 			new DeleteCheck( $this->trash, new Usage() ),
 			new Abilities( $this->trash, $this->merger ),
 			new SiteHealth( $this->trash, $this->merger, $this->old_addresses ),
 			new Polylang(),
+			$attributes,
+			$view,
 			new References( new Usage() ),
 		);
 
@@ -236,7 +243,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints ) );
+			\WP_CLI::add_command( 'axle-category-tag-trash', new Command( $this->trash, $this->restorer, $this->purger, $this->merger, $this->redirects, $this->old_addresses, $this->cleanup, $this->duplicates, $this->mover, $this->checkpoints, $attributes ) );
 		}
 	}
 }
