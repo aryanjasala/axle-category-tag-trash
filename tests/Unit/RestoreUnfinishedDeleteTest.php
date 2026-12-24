@@ -1,0 +1,110 @@
+<?php
+/**
+ * Tests for restoring a term whose delete stopped before the term was gone.
+ *
+ * @package AryanX\Axle\CategoryTagTrash
+ */
+
+namespace AryanX\Axle\CategoryTagTrash\Tests\Unit;
+
+use AryanX\Axle\CategoryTagTrash\Restorer;
+use AryanX\Axle\CategoryTagTrash\Settings;
+use AryanX\Axle\CategoryTagTrash\Snapshot;
+use AryanX\Axle\CategoryTagTrash\Trash;
+use Brain\Monkey\Actions;
+use Brain\Monkey\Functions;
+
+final class RestoreUnfinishedDeleteTest extends TestCase {
+
+	/** @var mixed */
+	private $previous_wpdb;
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		global $wpdb;
+		$this->previous_wpdb = $wpdb;
+		$wpdb                = new class() {
+			public $postmeta = 'wp_postmeta';
+			public $options  = 'wp_options';
+			public $inserted = array();
+
+			public function prepare( $query, ...$args ) {
+				return $query;
+			}
+
+			public function query( $query ) {
+				return 1;
+			}
+
+			public function get_var( $query ) {
+				return 0;
+			}
+
+			public function get_col( $query ) {
+				return array();
+			}
+
+			public function delete( $table, $where ) {
+				return 1;
+			}
+
+			public function insert( $table, $row ) {
+				$this->inserted[] = $table;
+				return 1;
+			}
+		};
+	}
+
+	protected function tearDown(): void {
+		global $wpdb;
+		$wpdb = $this->previous_wpdb;
+		parent::tearDown();
+	}
+
+	public function test_the_term_that_is_still_there_gets_its_meta_back_and_is_not_duplicated(): void {
+		global $wpdb;
+
+		$snapshot                   = new Snapshot();
+		$snapshot->term_id          = 5;
+		$snapshot->term_taxonomy_id = 6;
+		$snapshot->taxonomy         = 'post_tag';
+		$snapshot->name             = 'Red';
+		$snapshot->slug             = 'red';
+		$snapshot->meta             = array( 'colour' => array( 'red' ) );
+
+		Functions\when( 'taxonomy_exists' )->justReturn( true );
+		Functions\when( 'wp_cache_delete' )->justReturn( true );
+		Functions\when( 'get_post_type' )->justReturn( Trash::POST_TYPE );
+		Functions\when( 'get_post_status' )->justReturn( Trash::STATUS_TRASHED );
+		Functions\when( 'get_post_meta' )->alias(
+			static function ( $id, $key ) use ( $snapshot ) {
+				return Trash::SNAPSHOT_KEY === $key ? $snapshot->to_array() : '';
+			}
+		);
+		Functions\when( 'get_term_by' )->justReturn(
+			new \WP_Term(
+				array(
+					'term_id'          => 5,
+					'term_taxonomy_id' => 6,
+					'slug'             => 'red',
+				)
+			)
+		);
+		Functions\when( 'metadata_exists' )->justReturn( false );
+		Functions\when( 'maybe_unserialize' )->returnArg();
+		Functions\when( 'wp_slash' )->returnArg();
+		Functions\expect( 'add_term_meta' )->once()->with( 5, 'colour', 'red' );
+		Functions\when( 'wp_defer_term_counting' )->justReturn( true );
+		Functions\when( 'wp_update_term_count_now' )->justReturn( true );
+		Functions\when( 'clean_term_cache' )->justReturn( true );
+		Functions\when( 'delete_metadata' )->justReturn( true );
+		Functions\when( 'wp_delete_post' )->justReturn( true );
+		Actions\expectDone( 'axle_category_tag_trash_restored' )->once();
+
+		$result = ( new Restorer( new Trash( new Settings() ) ) )->restore( 90 );
+
+		$this->assertSame( 5, $result['term_id'] );
+		$this->assertSame( array(), $wpdb->inserted );
+	}
+}
