@@ -118,7 +118,8 @@ final class OldAddresses implements Service {
 			}
 		}
 
-		return array_merge( $map, self::$unsaved );
+		// Not array_merge(), which would renumber a path that is only digits.
+		return array_replace( $map, self::$unsaved );
 	}
 
 	/**
@@ -134,7 +135,8 @@ final class OldAddresses implements Service {
 
 		self::$unsaved[ $snapshot->path ] = (int) $item_id;
 		// The first at once, then in batches: rewriting the list for every term of a big delete is slow.
-		if ( 1 === ++$this->added || count( self::$unsaved ) >= self::SAVE_EVERY ) {
+		// On a network the current site can change in between, so nothing waits there.
+		if ( 1 === ++$this->added || is_multisite() || count( self::$unsaved ) >= self::SAVE_EVERY ) {
 			self::save_unsaved();
 		}
 	}

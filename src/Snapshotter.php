@@ -341,7 +341,8 @@ final class Snapshotter implements Service {
 		if ( $user_id && is_admin() && ! wp_doing_ajax() && ! self::$quiet ) {
 			$this->unlisted[ $user_id ][] = $item_id;
 			// The first at once, then in batches: rewriting the list for every term of a big delete is slow.
-			if ( 1 === ++$this->listed || count( $this->unlisted[ $user_id ] ) >= self::LIST_EVERY ) {
+			// On a network the current site can change in between, so nothing waits there.
+			if ( 1 === ++$this->listed || is_multisite() || count( $this->unlisted[ $user_id ] ) >= self::LIST_EVERY ) {
 				$this->save_undo();
 			}
 		}

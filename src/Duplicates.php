@@ -327,7 +327,8 @@ final class Duplicates implements Service {
 	 */
 	public function forget_index( $term_id, $tt_id, $taxonomy ): void {
 		// Once is enough until this request builds the list again: a bulk delete calls this for every term.
-		if ( isset( $this->forgotten[ $taxonomy ] ) ) {
+		// On a network the next change can be on another site, which has its own list.
+		if ( isset( $this->forgotten[ $taxonomy ] ) && ! is_multisite() ) {
 			$this->forgotten[ $taxonomy ] = true;
 			return;
 		}

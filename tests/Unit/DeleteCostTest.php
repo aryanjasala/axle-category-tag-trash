@@ -43,8 +43,17 @@ final class DeleteCostTest extends TestCase {
 	/** @var array<string, mixed> */
 	private $transients = array();
 
+	/** @var bool */
+	private $network = false;
+
 	protected function setUp(): void {
 		parent::setUp();
+
+		\Brain\Monkey\Functions\when( 'is_multisite' )->alias(
+			function () {
+				return $this->network;
+			}
+		);
 
 		global $wpdb;
 		$this->previous_wpdb = $wpdb;
@@ -331,5 +340,29 @@ final class DeleteCostTest extends TestCase {
 		$this->assertCount( 3, OldAddresses::map() );
 		OldAddresses::save_unsaved();
 		$this->assertCount( 3, $this->options[ OldAddresses::MAP_OPTION ] );
+	}
+
+	public function test_on_a_network_addresses_are_written_at_once(): void {
+		$this->network = true;
+		$service       = new OldAddresses( new Trash( new Settings() ), new Redirects() );
+		foreach ( array( 'tag/a', 'tag/b' ) as $index => $path ) {
+			$snapshot       = new Snapshot();
+			$snapshot->path = $path;
+			$service->add( $index + 1, $snapshot );
+		}
+
+		$this->assertCount( 2, $this->options[ OldAddresses::MAP_OPTION ] );
+	}
+
+	public function test_an_address_of_digits_keeps_its_key(): void {
+		$service = new OldAddresses( new Trash( new Settings() ), new Redirects() );
+		foreach ( array( '2024', '2025' ) as $index => $path ) {
+			$snapshot       = new Snapshot();
+			$snapshot->path = $path;
+			$service->add( $index + 1, $snapshot );
+		}
+
+		$this->assertSame( array( 2024 => 1, 2025 => 2 ), OldAddresses::map() );
+		OldAddresses::save_unsaved();
 	}
 }
