@@ -76,6 +76,12 @@ function state( ids ) {
 	);
 }
 
+/** Row actions sit off the screen until their row is hovered. */
+async function rowAction( row, selector ) {
+	await row.hover();
+	await row.locator( selector ).click();
+}
+
 const items = () => JSON.parse( wp( 'axle-category-tag-trash', 'list', '--format=json' ) || '[]' );
 
 test.describe( 'WooCommerce product attributes', () => {
@@ -106,7 +112,7 @@ test.describe( 'WooCommerce product attributes', () => {
 			question = dialog.message();
 			await dialog.accept();
 		} );
-		await page.locator( 'tr', { hasText: 'Finish' } ).locator( 'a.delete' ).click( { force: true } );
+		await rowAction( page.locator( 'tr', { hasText: 'Finish' } ), 'a.delete' );
 		await expect.poll( () => items().length ).toBe( 1 );
 		expect( question ).toContain( 'You can restore it for 30 days' );
 
@@ -116,7 +122,7 @@ test.describe( 'WooCommerce product attributes', () => {
 		await expect( row ).toContainText( '3 terms, 3 products' );
 		await expect( page.locator( '#the-list tr', { hasText: 'Matte' } ) ).toHaveCount( 0 );
 
-		await row.locator( '.actt-restore-attribute' ).click( { force: true } );
+		await rowAction( row, '.actt-restore-attribute' );
 		await expect( page.locator( '.actt-attribute' ) ).toContainText( 'Brings back 3 terms. They were on 3 products.' );
 		await page.getByRole( 'button', { name: 'Restore the attribute' } ).click();
 		await expect( page.locator( '.actt-restored-attribute' ) ).toContainText( 'Finish' );
@@ -134,7 +140,7 @@ test.describe( 'WooCommerce product attributes', () => {
 		expect( items() ).toHaveLength( 3 );
 
 		await page.goto( TRASH );
-		await page.locator( '#the-list tr', { hasText: 'Matte' } ).locator( '.actt-restore-attribute' ).click( { force: true } );
+		await rowAction( page.locator( '#the-list tr', { hasText: 'Matte' } ), '.actt-restore-attribute' );
 		await expect( page.locator( '.actt-attribute' ) ).toContainText( 'It is created as "finish"' );
 		await page.getByRole( 'button', { name: 'Create the attribute and restore' } ).click();
 		await expect( page.locator( '.actt-restored-attribute' ) ).toBeVisible();
