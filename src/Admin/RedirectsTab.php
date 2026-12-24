@@ -434,6 +434,7 @@ final class RedirectsTab implements Service {
 		}
 
 		if ( '' !== $error ) {
+			FamilyLine::not_now();
 			printf( '<div class="notice notice-error is-dismissible" role="alert"><p>%s</p></div>', esc_html( $error ) );
 		}
 	}

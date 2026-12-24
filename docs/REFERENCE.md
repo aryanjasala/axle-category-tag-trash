@@ -96,6 +96,14 @@
 | `axle_category_tag_trash_checkpoint_restored` | action | `( int $id, string $taxonomy, array $stats )`. Went back to a checkpoint. `$stats` holds recreated, updated, gained, lost, notes and the ID of the checkpoint taken first |
 | `axle_category_tag_trash_move_undone` | action | `( string $id, string $from, string $to, int[] $term_ids )`. A move was undone |
 | `axle_category_tag_trash_redirected` | action | `( string $path, string $url, array $entry )`. Just before a request is redirected |
+| `axle_category_tag_trash_review_ask_enabled` | filter | `( bool $enabled )`. Return `false` to never ask for a review. Default `true` |
+| `axle_category_tag_trash_review_ask_text` | filter | `( string $text )`. The sentence of the ask, plain text. An empty string keeps the default |
+| `axle_category_tag_trash_review_ask_days` | filter | `( int $days )`. Days the ask stays once shown. Default 14, from 1 to 60 |
+| `axle_category_tag_trash_review_ask_gap_days` | filter | `( int $days )`. Days after another Axle plugin asked a person before this one may. Default 90 |
+| `axle_category_tag_trash_review_ask_shown` | action | `( int $user_id )`. A person saw the ask for the first time |
+| `axle_category_tag_trash_review_ask_done` | action | `( string $answer, int $user_id )`. The ask ended: `review`, `no` or `expired` |
+| `axle_category_tag_trash_works_with` | filter | `( array $pair )`. The "Works well with" line: `name`, `url` and `text`, where `%s` becomes the linked name. Return an empty array to hide it |
+| `axle_category_tag_trash_before_footer` | action | Fires above the footer of Tools > Category & Tag Trash |
 
 ```php
 // Never keep deleted tags.
@@ -108,6 +116,20 @@ add_filter( 'axle_category_tag_trash_keep_term', fn( $keep, $term ) => $keep && 
 
 // Offer a 14-day option.
 add_filter( 'axle_category_tag_trash_retention_choices', fn( $days ) => array_merge( $days, array( 14 ) ) );
+```
+
+## Review ask and the "Works well with" line
+
+Both show above the footer of Tools > Category & Tag Trash and nowhere else. Neither is an admin notice.
+
+After a signed-in person restores a term or undoes a merge, the next visit to that screen asks them once for a review on WordPress.org. The page that reports the restore does not ask, and neither does a page with an error. "Write a review" and "No thanks" both end it for good, and so do 14 days. A person with several Axle plugins is asked by one of them in 90 days. Copies of a site (`axle_environment_type` other than `production`) never ask. Cron, WP-CLI, XML-RPC and application passwords do not count as a restore by a person.
+
+The line names [Activity Log with Undo](https://axlewp.com/plugins/activity-log-with-undo/) and goes away once that plugin is active.
+
+Nothing is sent anywhere and both links are plain links. To switch both off, add one line to a must-use plugin:
+
+```php
+add_action( 'plugins_loaded', static fn() => remove_all_actions( 'axle_category_tag_trash_before_footer' ), 20 );
 ```
 
 ## Abilities
@@ -256,5 +278,7 @@ Items in the trash have the status `publish`, items being restored in the backgr
 Checkpoints are `axle_ctt_check` posts and are removed on uninstall. Two more options, not autoloaded: `axle_category_tag_trash_moves` (the records of the last 20 moves) and `axle_category_tag_trash_duplicate_guard` (the guard switch). The duplicate key index is a transient.
 
 Redirects live in two options that are not autoloaded, so a normal page load never reads them: `axle_category_tag_trash_redirects` (one entry per old path, at most 1,000) and `axle_category_tag_trash_redirect_hits` (hits and last hit per old path). The term meta key `axle_category_tag_trash_redirect_to` holds the target set under "If this term is deleted". The Undo for a removed redirect is a short-lived transient per user. No visitor data is stored: a hit is a count and a time. The cron events are `axle_category_tag_trash_purge` (daily), `axle_category_tag_trash_empty`, `axle_category_tag_trash_restore_batch` and `axle_category_tag_trash_merge_batch`.
+
+The review ask keeps one user meta entry, `axle_category_tag_trash_review_ask`: when it became due, was first shown and ended. It is in the suggested privacy policy text and is removed on uninstall.
 
 Uninstalling removes all of it on every site of a multisite network, 100 sites at a time.

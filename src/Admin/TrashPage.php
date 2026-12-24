@@ -542,6 +542,7 @@ final class TrashPage implements Service {
 		$search   = Request::text( 'q' );
 
 		if ( ! $taxonomy || ! get_taxonomy( $taxonomy ) || ! Access::can( $taxonomy, Access::MERGE ) ) {
+			FamilyLine::not_now();
 			echo '<div class="notice notice-error inline"><p>' . esc_html__( 'You cannot merge terms of this taxonomy, or it does not exist.', 'axle-category-tag-trash' ) . '</p></div>';
 			return;
 		}
@@ -555,6 +556,7 @@ final class TrashPage implements Service {
 		}
 
 		if ( ! $sources ) {
+			FamilyLine::not_now();
 			echo '<div class="notice notice-error inline"><p>' . esc_html__( 'There is nothing to merge. The terms are gone, are the default term, or you may not delete them.', 'axle-category-tag-trash' ) . ' <a href="' . esc_url( admin_url( 'edit-tags.php?taxonomy=' . $taxonomy ) ) . '">' . esc_html__( 'Back to the terms', 'axle-category-tag-trash' ) . '</a></p></div>';
 			return;
 		}
@@ -731,6 +733,7 @@ final class TrashPage implements Service {
 
 		if ( ! $previews ) {
 			foreach ( array_unique( $errors ) as $error ) {
+				FamilyLine::not_now();
 				echo '<div class="notice notice-error inline"><p>' . esc_html( $error ) . '</p></div>';
 			}
 			echo '<p><a class="button" href="' . esc_url( $change ) . '">' . esc_html__( 'Pick another term', 'axle-category-tag-trash' ) . '</a></p>';
@@ -1057,6 +1060,11 @@ final class TrashPage implements Service {
 		$merging  = Request::int( 'actt_merging' );
 		$added    = Request::text( 'actt_old_redirect' );
 		$taken    = Request::has( 'actt_old_redirect_undone' );
+
+		// Not on an error, and not in the same moment as the restore that just worked.
+		if ( $restored || $errors ) {
+			FamilyLine::not_now();
+		}
 
 		if ( $this->attributes->print_notice( $notes ) ) {
 			$restored = array();

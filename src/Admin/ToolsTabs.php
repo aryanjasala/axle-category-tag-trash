@@ -255,6 +255,10 @@ final class ToolsTabs {
 		foreach ( $messages['notes'] as $note ) {
 			echo '<div class="notice notice-info is-dismissible"><p>' . esc_html( $note ) . '</p></div>';
 		}
+		// Not beside an error, nor on the page that reports what was just done.
+		if ( $messages['errors'] || $messages['notes'] ) {
+			FamilyLine::not_now();
+		}
 		foreach ( $messages['errors'] as $error ) {
 			echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( $error ) . '</p></div>';
 		}

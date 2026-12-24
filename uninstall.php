@@ -56,6 +56,9 @@ function axle_category_tag_trash_uninstall_site(): void {
 	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( '_transient_axle_category_tag_trash_' ) . '%', $wpdb->esc_like( '_transient_timeout_axle_category_tag_trash_' ) . '%' ) );
 }
 
+// When each person was asked for a review. User meta is shared by all sites.
+delete_metadata( 'user', 0, 'axle_category_tag_trash_review_ask', '', true );
+
 if ( is_multisite() ) {
 	$axle_category_tag_trash_offset = 0;
 	do {
