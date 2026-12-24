@@ -97,7 +97,7 @@ test.describe( 'Old addresses of deleted terms', () => {
 
 		await page.goto( TRASH );
 		await page.goto( `${ TRASH }&actt_old_redirect=${ require( 'crypto' ).createHash( 'md5' ).update( 'category/gone-baking' ).digest( 'hex' ) }` );
-		await page.getByRole( 'link', { name: 'Undo' } ).click();
+		await page.getByRole( 'link', { name: 'Undo', exact: true } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Took the redirect away.' );
 		expect( redirects() ).toEqual( [] );
 		expect( ( await status( request, '/category/gone-baking/' ) ).status ).toBe( 404 );
