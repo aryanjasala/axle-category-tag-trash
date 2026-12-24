@@ -20,6 +20,13 @@ defined( 'ABSPATH' ) || exit;
 final class Duplicates implements Service {
 
 	/**
+	 * Taxonomies whose list this request dropped, true when more changes followed.
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $forgotten = array();
+
+	/**
 	 * Option that turns the guard on. Stored as 1 or 0, not autoloaded.
 	 */
 	public const GUARD_OPTION = 'axle_category_tag_trash_duplicate_guard';
@@ -73,6 +80,7 @@ final class Duplicates implements Service {
 		add_action( 'created_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'edited_term', array( $this, 'forget_index' ), 10, 3 );
 		add_action( 'delete_term', array( $this, 'forget_index' ), 10, 3 );
+		add_action( 'shutdown', array( $this, 'forget_again' ) );
 	}
 
 	/**
@@ -305,6 +313,7 @@ final class Duplicates implements Service {
 		}
 
 		set_transient( self::INDEX_PREFIX . $taxonomy, $index, HOUR_IN_SECONDS );
+		unset( $this->forgotten[ $taxonomy ] );
 
 		return $index;
 	}
@@ -317,7 +326,24 @@ final class Duplicates implements Service {
 	 * @param string $taxonomy Taxonomy name.
 	 */
 	public function forget_index( $term_id, $tt_id, $taxonomy ): void {
+		// Once is enough until this request builds the list again: a bulk delete calls this for every term.
+		// On a network the next change can be on another site, which has its own list.
+		if ( isset( $this->forgotten[ $taxonomy ] ) && ! is_multisite() ) {
+			$this->forgotten[ $taxonomy ] = true;
+			return;
+		}
+		$this->forgotten[ $taxonomy ] = false;
 		delete_transient( self::INDEX_PREFIX . $taxonomy );
+	}
+
+	/**
+	 * Drops lists another request may have built while this one was still changing terms.
+	 */
+	public function forget_again(): void {
+		foreach ( array_keys( array_filter( $this->forgotten ) ) as $taxonomy ) {
+			delete_transient( self::INDEX_PREFIX . $taxonomy );
+		}
+		$this->forgotten = array();
 	}
 
 	/**

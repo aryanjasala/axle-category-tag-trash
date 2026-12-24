@@ -19,6 +19,25 @@ defined( 'ABSPATH' ) || exit;
 final class OldAddresses implements Service {
 
 	/**
+	 * Addresses noted between writes of the list.
+	 */
+	private const SAVE_EVERY = 50;
+
+	/**
+	 * Noted addresses not yet written, old path => trash item ID.
+	 *
+	 * @var array<string, int>
+	 */
+	private static array $unsaved = array();
+
+	/**
+	 * Addresses noted in this request.
+	 *
+	 * @var int
+	 */
+	private int $added = 0;
+
+	/**
 	 * Option with trashed addresses: old path => trash item ID. Not autoloaded.
 	 */
 	public const MAP_OPTION = 'axle_category_tag_trash_old_paths';
@@ -62,6 +81,7 @@ final class OldAddresses implements Service {
 	 * Adds the hooks.
 	 */
 	public function register(): void {
+		add_action( 'shutdown', array( self::class, 'save_unsaved' ) );
 		add_action( 'axle_category_tag_trash_trashed', array( $this, 'add' ), 10, 2 );
 		add_action( 'axle_category_tag_trash_deleted', array( $this, 'forget_item' ), 10, 2 );
 		add_action( 'axle_category_tag_trash_restored', array( $this, 'forget_restored' ), 10, 3 );
@@ -98,7 +118,8 @@ final class OldAddresses implements Service {
 			}
 		}
 
-		return $map;
+		// Not array_merge(), which would renumber a path that is only digits.
+		return array_replace( $map, self::$unsaved );
 	}
 
 	/**
@@ -112,8 +133,30 @@ final class OldAddresses implements Service {
 			return;
 		}
 
-		$map                    = self::map();
-		$map[ $snapshot->path ] = (int) $item_id;
+		self::$unsaved[ $snapshot->path ] = (int) $item_id;
+		// The first at once, then in batches: rewriting the list for every term of a big delete is slow.
+		// On a network the current site can change in between, so nothing waits there.
+		if ( 1 === ++$this->added || is_multisite() || count( self::$unsaved ) >= self::SAVE_EVERY ) {
+			self::save_unsaved();
+		}
+	}
+
+	/**
+	 * Writes the addresses noted since the last write. They only feed the visit counts.
+	 */
+	public static function save_unsaved(): void {
+		if ( self::$unsaved ) {
+			self::save_map( self::map() );
+		}
+	}
+
+	/**
+	 * Writes the whole list, which includes what was not yet saved.
+	 *
+	 * @param array<string, int> $map Old path => trash item ID.
+	 */
+	private static function save_map( array $map ): void {
+		self::$unsaved = array();
 		update_option( self::MAP_OPTION, $map, false );
 	}
 
@@ -156,7 +199,7 @@ final class OldAddresses implements Service {
 		}
 
 		unset( $map[ $path ] );
-		update_option( self::MAP_OPTION, $map, false );
+		self::save_map( $map );
 
 		$hits = HitCounter::read( HitCounter::OLD );
 		if ( isset( $hits[ $path ] ) ) {
@@ -179,7 +222,7 @@ final class OldAddresses implements Service {
 		}
 
 		if ( count( $keep ) !== count( $map ) ) {
-			update_option( self::MAP_OPTION, $keep, false );
+			self::save_map( $keep );
 		}
 
 		$hits = HitCounter::read( HitCounter::OLD );

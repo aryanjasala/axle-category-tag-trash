@@ -10,11 +10,12 @@ namespace AryanX\Axle\CategoryTagTrash;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Records a term on `pre_delete_term` and saves it on `delete_term`.
+ * Saves a term on `pre_delete_term` and announces it on `delete_term`.
  *
  * `pre_delete_term` fires before child terms are re-parented and before posts
- * are moved to the default term, so the original state is still there. The
- * snapshot is only saved once `delete_term` confirms the deletion.
+ * are moved to the default term, so the original state is still there. It is
+ * stored right then, so a request that dies during the delete loses nothing.
+ * If WordPress never started deleting it, the item is dropped at shutdown.
  */
 final class Snapshotter implements Service {
 
@@ -27,6 +28,37 @@ final class Snapshotter implements Service {
 	 * Default for the most menu links to one term that are captured.
 	 */
 	private const MENU_LINKS = 500;
+
+	/**
+	 * Deleted terms between writes of the lists that only serve convenience (the Undo notice).
+	 */
+	private const LIST_EVERY = 50;
+
+	/**
+	 * Seconds the list of terms with menu links is trusted within one request.
+	 */
+	private const MENU_CACHE_SECONDS = 1.0;
+
+	/**
+	 * Trash items not yet added to the Undo notice, by user ID.
+	 *
+	 * @var array<int, int[]>
+	 */
+	private array $unlisted = array();
+
+	/**
+	 * Trash items offered for Undo in this request.
+	 *
+	 * @var int
+	 */
+	private int $listed = 0;
+
+	/**
+	 * IDs that some menu item points at, and the table and time they were read from.
+	 *
+	 * @var array{table: string, time: float, ids: array<int, int>}|null
+	 */
+	private ?array $linked = null;
 
 	/**
 	 * Trashed terms.
@@ -43,9 +75,9 @@ final class Snapshotter implements Service {
 	private static bool $quiet = false;
 
 	/**
-	 * Snapshots of terms being deleted in this request, keyed by term ID.
+	 * Terms being deleted in this request, keyed by term ID: what was saved, and whether core began the delete.
 	 *
-	 * @var array<int, Snapshot>
+	 * @var array<int, array{snapshot: Snapshot, item: int, started: bool}>
 	 */
 	private array $pending = array();
 
@@ -73,6 +105,13 @@ final class Snapshotter implements Service {
 	public function register(): void {
 		add_action( 'pre_delete_term', array( $this, 'capture' ), 10, 2 );
 		add_action( 'delete_term', array( $this, 'commit' ), 10, 3 );
+		// After every other callback: one of them may still stop the delete.
+		add_action( 'pre_delete_term', array( $this, 'started' ), PHP_INT_MAX, 1 );
+		// Before the attribute integration counts what it filed.
+		add_action( 'shutdown', array( $this, 'finish_request' ), 5 );
+		add_filter( 'wp_redirect', array( $this, 'before_redirect' ) );
+		add_action( 'added_post_meta', array( $this, 'forget_menu_links' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'forget_menu_links' ), 10, 3 );
 	}
 
 	/**
@@ -180,11 +219,80 @@ final class Snapshotter implements Service {
 			$snapshot->parent = $moved['from'];
 		}
 
-		$this->pending[ (int) $term_id ] = $snapshot;
+		// Tried before in this request and stopped: the newer state replaces it.
+		$this->discard( (int) $term_id );
+
+		$item_id = $this->trash->add( $snapshot );
+		if ( $item_id ) {
+			$this->pending[ (int) $term_id ] = array(
+				'snapshot' => $snapshot,
+				'item'     => $item_id,
+				'started'  => false,
+			);
+		}
 	}
 
 	/**
-	 * Saves the snapshot once the term is really gone.
+	 * Notes that no callback stopped the delete, so core is about to change the term.
+	 *
+	 * @param int $term_id Term ID.
+	 */
+	public function started( $term_id ): void {
+		if ( isset( $this->pending[ (int) $term_id ] ) ) {
+			$this->pending[ (int) $term_id ]['started'] = true;
+		}
+	}
+
+	/**
+	 * Drops the items of deletes that another plugin stopped before they began, and writes the Undo list.
+	 *
+	 * Tidy-up only: a request that never gets here has lost nothing.
+	 */
+	public function finish_request(): void {
+		foreach ( array_keys( $this->pending ) as $term_id ) {
+			$this->discard( $term_id );
+		}
+		$this->save_undo();
+	}
+
+	/**
+	 * Writes the Undo list before the browser is sent on to the page that shows it.
+	 *
+	 * @param mixed $location Redirect address.
+	 * @return mixed
+	 */
+	public function before_redirect( $location ) {
+		$this->save_undo();
+
+		return $location;
+	}
+
+	/**
+	 * Removes the item of a delete that never began, if the term is still there.
+	 *
+	 * A delete that began and did not finish keeps its item: core may have taken
+	 * posts or term meta off the term already.
+	 *
+	 * @param int $term_id Term ID.
+	 */
+	private function discard( int $term_id ): void {
+		global $wpdb;
+
+		$pending = $this->pending[ $term_id ] ?? null;
+		unset( $this->pending[ $term_id ] );
+		if ( ! $pending || $pending['started'] ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Must see the row as it is now, not as cached.
+		$there = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->term_taxonomy} WHERE term_taxonomy_id = %d", $pending['snapshot']->term_taxonomy_id ) );
+		if ( $there ) {
+			$this->trash->remove( $pending['item'] );
+		}
+	}
+
+	/**
+	 * Announces the trashed term once it is really gone.
 	 *
 	 * Deletions made on a normal admin page load (bulk delete) are remembered
 	 * for an Undo notice on the next screen. Ajax deletions get their Undo
@@ -195,35 +303,34 @@ final class Snapshotter implements Service {
 	 * @param string $taxonomy Taxonomy name.
 	 */
 	public function commit( $term_id, $tt_id, $taxonomy ): void {
-		$snapshot = $this->pending[ (int) $term_id ] ?? null;
+		$pending  = $this->pending[ (int) $term_id ] ?? null;
+		$snapshot = $pending['snapshot'] ?? null;
 		unset( $this->pending[ (int) $term_id ] );
 
 		if ( ! $snapshot || $snapshot->taxonomy !== $taxonomy ) {
 			return;
 		}
 
-		$item_id = $this->trash->add( $snapshot );
+		$item_id = $pending['item'];
 		$user_id = get_current_user_id();
 
-		if ( $item_id ) {
-			// WordPress has just moved the children up to this term's parent.
-			foreach ( $snapshot->children as $child_id ) {
-				$this->moved[ $snapshot->taxonomy ][ $child_id ] = array(
-					'from' => $snapshot->term_id,
-					'to'   => $snapshot->children_moved_to(),
-				);
-			}
-
-			/**
-			 * Fires after a deleted term lands in Axle Category & Tag Trash.
-			 *
-			 * @param int      $item_id  Trash item ID.
-			 * @param Snapshot $snapshot What was saved.
-			 */
-			do_action( 'axle_category_tag_trash_trashed', $item_id, $snapshot );
+		// WordPress has just moved the children up to this term's parent.
+		foreach ( $snapshot->children as $child_id ) {
+			$this->moved[ $snapshot->taxonomy ][ $child_id ] = array(
+				'from' => $snapshot->term_id,
+				'to'   => $snapshot->children_moved_to(),
+			);
 		}
 
-		if ( $item_id && $user_id && wp_doing_ajax() && ! self::$quiet ) {
+		/**
+		 * Fires after a deleted term lands in Axle Category & Tag Trash.
+		 *
+		 * @param int      $item_id  Trash item ID.
+		 * @param Snapshot $snapshot What was saved.
+		 */
+		do_action( 'axle_category_tag_trash_trashed', $item_id, $snapshot );
+
+		if ( $user_id && wp_doing_ajax() && ! self::$quiet ) {
 			$kept = get_transient( self::kept_key( $user_id ) );
 			$kept = is_array( $kept ) ? $kept : array();
 
@@ -231,9 +338,22 @@ final class Snapshotter implements Service {
 			set_transient( self::kept_key( $user_id ), array_slice( $kept, -50, null, true ), 5 * MINUTE_IN_SECONDS );
 		}
 
-		if ( $item_id && $user_id && is_admin() && ! wp_doing_ajax() && ! self::$quiet ) {
-			$undo   = (array) get_transient( self::undo_key( $user_id ) );
-			$undo[] = $item_id;
+		if ( $user_id && is_admin() && ! wp_doing_ajax() && ! self::$quiet ) {
+			$this->unlisted[ $user_id ][] = $item_id;
+			// The first at once, then in batches: rewriting the list for every term of a big delete is slow.
+			// On a network the current site can change in between, so nothing waits there.
+			if ( 1 === ++$this->listed || is_multisite() || count( $this->unlisted[ $user_id ] ) >= self::LIST_EVERY ) {
+				$this->save_undo();
+			}
+		}
+	}
+
+	/**
+	 * Adds the trash items not yet listed to the Undo notice.
+	 */
+	private function save_undo(): void {
+		foreach ( $this->unlisted as $user_id => $item_ids ) {
+			$undo = array_merge( (array) get_transient( self::undo_key( $user_id ) ), $item_ids );
 			/**
 			 * Filters how long the Undo notice after a bulk delete stays available.
 			 *
@@ -241,6 +361,7 @@ final class Snapshotter implements Service {
 			 */
 			set_transient( self::undo_key( $user_id ), array_values( array_filter( $undo ) ), max( 30, (int) apply_filters( 'axle_category_tag_trash_undo_seconds', 5 * MINUTE_IN_SECONDS ) ) );
 		}
+		$this->unlisted = array();
 	}
 
 	/**
@@ -383,6 +504,45 @@ final class Snapshotter implements Service {
 	}
 
 	/**
+	 * Whether any menu item may point at this ID.
+	 *
+	 * One read answers it for every term of a bulk delete. It holds other posts'
+	 * IDs too, which only costs the full lookup.
+	 *
+	 * @param int $term_id Term ID.
+	 * @return bool
+	 */
+	private function has_menu_links( int $term_id ): bool {
+		global $wpdb;
+
+		$now = microtime( true );
+		if ( null === $this->linked || $this->linked['table'] !== $wpdb->postmeta || $now - $this->linked['time'] > self::MENU_CACHE_SECONDS ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Cached here, for at most a second.
+			$ids          = $wpdb->get_col( "SELECT meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_menu_item_object_id'" );
+			$this->linked = array(
+				'table' => $wpdb->postmeta,
+				'time'  => $now,
+				'ids'   => array_flip( array_map( 'intval', (array) $ids ) ),
+			);
+		}
+
+		return isset( $this->linked['ids'][ $term_id ] );
+	}
+
+	/**
+	 * Reads the menu links again after one is added or moved.
+	 *
+	 * @param mixed $meta_id  Meta ID.
+	 * @param mixed $post_id  Post ID.
+	 * @param mixed $meta_key Meta key.
+	 */
+	public function forget_menu_links( $meta_id, $post_id, $meta_key ): void {
+		if ( '_menu_item_object_id' === $meta_key ) {
+			$this->linked = null;
+		}
+	}
+
+	/**
 	 * Menu items that link to the term, which WordPress deletes along with it.
 	 *
 	 * @param int    $term_id  Term ID.
@@ -390,6 +550,10 @@ final class Snapshotter implements Service {
 	 * @return array[]
 	 */
 	private function menu_links( int $term_id, string $taxonomy ): array {
+		if ( ! $this->has_menu_links( $term_id ) ) {
+			return array();
+		}
+
 		$items = get_posts(
 			array(
 				'post_type'   => 'nav_menu_item',

@@ -347,6 +347,13 @@ final class Restorer implements Service {
 			);
 		}
 
+		if ( ! $this->trash->merge_info( $item_id ) ) {
+			$original = $this->never_deleted( $snapshot );
+			if ( $original ) {
+				return $this->repair( $item_id, $snapshot, $original, $finish_now );
+			}
+		}
+
 		$existing = get_post_meta( $item_id, self::INTO_KEY, true ) ? get_term_by( 'slug', $snapshot->slug, $taxonomy ) : false;
 		if ( $existing instanceof \WP_Term ) {
 			return $this->restore_into( $item_id, $snapshot, $existing, $finish_now );
@@ -388,7 +395,18 @@ final class Restorer implements Service {
 			'slug'       => $slug,
 			'term_group' => $snapshot->term_group,
 		);
-		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->terms} WHERE term_id = %d", $snapshot->term_id ) ) ) {
+		$taken    = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->terms} WHERE term_id = %d", $snapshot->term_id ) );
+		// A delete that died half way can leave the name row behind with no taxonomy: that is this term, so its ID is free.
+		if ( $taken && ! $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->term_taxonomy} WHERE term_id = %d", $snapshot->term_id ) ) ) {
+			$taken = ! $wpdb->delete(
+				$wpdb->terms,
+				array(
+					'term_id' => $snapshot->term_id,
+					'slug'    => $snapshot->slug,
+				)
+			);
+		}
+		if ( ! $taken ) {
 			$term_row['term_id'] = $snapshot->term_id;
 		}
 
@@ -498,6 +516,81 @@ final class Restorer implements Service {
 			'notes'      => $notes,
 			'background' => ! $done,
 		);
+	}
+
+	/**
+	 * The trashed term itself, when it is still there: its delete was stopped or died half way.
+	 *
+	 * @param Snapshot $snapshot What was saved.
+	 * @return \WP_Term|null
+	 */
+	private function never_deleted( Snapshot $snapshot ): ?\WP_Term {
+		if ( ! $snapshot->term_taxonomy_id ) {
+			return null;
+		}
+
+		$term = get_term_by( 'term_taxonomy_id', $snapshot->term_taxonomy_id, $snapshot->taxonomy );
+
+		return $term instanceof \WP_Term && (int) $term->term_id === $snapshot->term_id && $term->slug === $snapshot->slug ? $term : null;
+	}
+
+	/**
+	 * Puts back what a delete had taken off a term before it stopped: meta, child terms and objects.
+	 *
+	 * Menu links are left alone, as core only removes them once the term is gone.
+	 *
+	 * @param int      $item_id    Trash item ID.
+	 * @param Snapshot $snapshot   What was saved.
+	 * @param \WP_Term $term       The term.
+	 * @param bool     $finish_now Re-attach every object in this request.
+	 * @return array{term_id: int, notes: string[], background: bool}
+	 */
+	private function repair( int $item_id, Snapshot $snapshot, \WP_Term $term, bool $finish_now ): array {
+		foreach ( $snapshot->meta as $key => $values ) {
+			if ( self::WAITING_META !== (string) $key ) {
+				$this->complete_meta( $snapshot->term_id, (string) $key, array_map( 'maybe_unserialize', (array) $values ) );
+			}
+		}
+		$this->restore_children( $snapshot, $snapshot->term_id );
+
+		$result = $this->restore_into( $item_id, $snapshot, $term, $finish_now );
+
+		/** This action is documented in src/Restorer.php */
+		do_action( 'axle_category_tag_trash_restored', $snapshot->term_id, $snapshot->taxonomy, $snapshot, array() );
+
+		return $result;
+	}
+
+	/**
+	 * Puts back a meta key of which a delete had removed some or all values.
+	 *
+	 * A key holding anything that was not saved has been changed since, and is left alone.
+	 *
+	 * @param int     $term_id Term ID.
+	 * @param string  $key     Meta key.
+	 * @param mixed[] $saved   Saved values, in order.
+	 */
+	private function complete_meta( int $term_id, string $key, array $saved ): void {
+		$there = (array) get_term_meta( $term_id, $key, false );
+		if ( $there ) {
+			$missing = array_map( 'maybe_serialize', $saved );
+			foreach ( $there as $value ) {
+				$at = array_search( maybe_serialize( $value ), $missing, true );
+				if ( false === $at ) {
+					return;
+				}
+				unset( $missing[ $at ] );
+			}
+			if ( ! $missing ) {
+				return;
+			}
+			// Core removes one value at a time: write them all again, in their old order.
+			delete_term_meta( $term_id, wp_slash( $key ) );
+		}
+
+		foreach ( $saved as $value ) {
+			add_term_meta( $term_id, wp_slash( $key ), wp_slash( $value ) );
+		}
 	}
 
 	/**
@@ -1040,6 +1133,11 @@ final class Restorer implements Service {
 				continue;
 			}
 
+			if ( $term_id === $snapshot->term_id && $this->menu_link_survived( $link, $term_id ) ) {
+				++$restored;
+				continue;
+			}
+
 			// Core unslashes what it is given, so a backslash in a label needs slashing to survive.
 			$item_id = wp_update_nav_menu_item(
 				$link['menu_id'],
@@ -1087,5 +1185,37 @@ final class Restorer implements Service {
 		}
 
 		return $restored;
+	}
+
+	/**
+	 * Whether a delete that stopped half way left this menu link in its menu.
+	 *
+	 * One that core had only begun to remove is out of its menu already: what is
+	 * left of it is deleted, so that the link can be added again.
+	 *
+	 * @param array<string, mixed> $link    Saved menu link.
+	 * @param int                  $term_id Term ID.
+	 * @return bool
+	 */
+	private function menu_link_survived( array $link, int $term_id ): bool {
+		$id = (int) ( $link['id'] ?? 0 );
+		if ( ! $id || 'nav_menu_item' !== get_post_type( $id ) ) {
+			return false;
+		}
+
+		$object_id = (string) get_post_meta( $id, '_menu_item_object_id', true );
+		if ( '' !== $object_id && (int) $object_id !== $term_id ) {
+			return false;
+		}
+
+		if ( '' !== $object_id && is_object_in_term( $id, 'nav_menu', (int) $link['menu_id'] ) ) {
+			return true;
+		}
+
+		if ( ! wp_get_object_terms( $id, 'nav_menu', array( 'fields' => 'ids' ) ) ) {
+			wp_delete_post( $id, true );
+		}
+
+		return false;
 	}
 }

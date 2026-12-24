@@ -82,6 +82,9 @@ final class WooAttributesTest extends TestCase {
 			}
 
 			public function query( $query ) {
+				if ( 0 === strpos( $query, 'INSERT INTO wp_postmeta' ) ) {
+					$this->test->store_meta( $this->args[0] );
+				}
 				return 1;
 			}
 
@@ -97,6 +100,16 @@ final class WooAttributesTest extends TestCase {
 			}
 		);
 		Functions\when( 'wp_slash' )->returnArg();
+		Functions\when( 'maybe_serialize' )->alias(
+			static function ( $value ) {
+				return is_array( $value ) ? serialize( $value ) : $value; // phpcs:ignore
+			}
+		);
+		Functions\when( 'maybe_unserialize' )->alias(
+			static function ( $value ) {
+				return is_string( $value ) && 0 === strpos( $value, 'a:' ) ? unserialize( $value ) : $value; // phpcs:ignore
+			}
+		);
 		Functions\when( 'wp_cache_delete' )->justReturn( true );
 		Functions\when( 'sanitize_key' )->alias(
 			static function ( $key ) {
@@ -173,6 +186,12 @@ final class WooAttributesTest extends TestCase {
 		parent::tearDown();
 	}
 
+	public function store_meta( array $values ): void {
+		foreach ( array_chunk( $values, 3 ) as list( $id, $key, $value ) ) {
+			$this->posts[ $id ]['meta'][ $key ] = maybe_unserialize( $value );
+		}
+	}
+
 	public function attribute_row_count(): int {
 		return (int) $this->row_exists;
 	}
@@ -208,18 +227,18 @@ final class WooAttributesTest extends TestCase {
 		Actions\expectDone( 'axle_category_tag_trash_attribute_trashed' )->once();
 
 		$service->capture( 3, 'colour', 'pa_colour' );
-		list( $term_item, $snapshot ) = $this->trashed_term( $trash, 'pa_colour', 5 );
-		$service->file_term( $term_item, $snapshot );
-		list( $other_item, $other ) = $this->trashed_term( $trash, 'category', 6 );
-		$service->file_term( $other_item, $other );
+		list( $term_item )  = $this->trashed_term( $trash, 'pa_colour', 5 );
+		list( $other_item ) = $this->trashed_term( $trash, 'category', 6 );
 		$service->commit( 3, 'colour', 'pa_colour' );
 		$service->close_open();
 
 		$parent = 100;
 		$this->assertSame( 'Colour', $trash->attribute( $parent )['label'] );
 		$this->assertSame( 2, $trash->attribute( $parent )['product_count'] );
-		$this->assertSame( $parent, $this->posts[ $term_item ]['meta'][ self::PARENT ] );
+		$this->assertSame( (string) $parent, $this->posts[ $term_item ]['meta'][ self::PARENT ] );
 		$this->assertArrayNotHasKey( self::PARENT, $this->posts[ $other_item ]['meta'] );
+		list( $later ) = $this->trashed_term( $trash, 'pa_colour', 7 );
+		$this->assertArrayNotHasKey( self::PARENT, $this->posts[ $later ]['meta'] );
 	}
 
 	public function test_a_delete_that_never_happened_leaves_no_attribute_behind(): void {
@@ -272,7 +291,7 @@ final class WooAttributesTest extends TestCase {
 		$trash = new Trash( new Settings() );
 		list( $old )    = $this->trashed_term( $trash, 'pa_colour', 5 );
 		list( $linked ) = $this->trashed_term( $trash, 'pa_colour', 6 );
-		$trash->link( $linked, 77 );
+		$this->posts[ $linked ]['meta'][ self::PARENT ] = '77';
 		\WP_Query::$queue = array(
 			array(
 				'posts'       => array( $old, $linked ),
