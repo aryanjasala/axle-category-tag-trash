@@ -21,6 +21,14 @@ function installWooCommerce() {
 function shop() {
 	return JSON.parse(
 		wpEval( `
+			// A retry starts over.
+			$old = wc_attribute_taxonomy_id_by_name( 'finish' );
+			if ( $old ) {
+				if ( ! taxonomy_exists( 'pa_finish' ) ) { register_taxonomy( 'pa_finish', 'product' ); }
+				foreach ( get_terms( array( 'taxonomy' => 'pa_finish', 'hide_empty' => false, 'fields' => 'ids' ) ) as $term ) { wp_delete_term( $term, 'pa_finish' ); }
+				wc_delete_attribute( $old );
+				foreach ( get_posts( array( 'post_type' => 'axle_ctt_item', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids' ) ) as $item ) { wp_delete_post( $item, true ); }
+			}
 			$id = wc_create_attribute( array( 'name' => 'Finish', 'slug' => 'finish', 'order_by' => 'name' ) );
 			if ( ! taxonomy_exists( 'pa_finish' ) ) { register_taxonomy( 'pa_finish', 'product' ); }
 			$terms = array();
@@ -76,10 +84,12 @@ function state( ids ) {
 	);
 }
 
-/** Row actions sit off the screen until their row is hovered. */
+/** Row actions sit off the screen until their row is hovered, and scrolling to them can end the hover. */
 async function rowAction( row, selector ) {
-	await row.hover();
-	await row.locator( selector ).click();
+	await expect( async () => {
+		await row.hover();
+		await row.locator( selector ).click( { timeout: 5000 } );
+	} ).toPass( { timeout: 30_000 } );
 }
 
 const items = () => JSON.parse( wp( 'axle-category-tag-trash', 'list', '--format=json' ) || '[]' );

@@ -27,6 +27,8 @@ test.describe( 'Old term links keep working', () => {
 	} );
 
 	test.beforeEach( () => {
+		// Undo covers every removal of the last minutes, also those of the specs before this one.
+		wpEval( "delete_transient( 'axle_category_tag_trash_redirect_undo_' . get_user_by( 'login', 'admin' )->ID );" );
 		wp( 'option', 'delete', 'axle_category_tag_trash_redirects' );
 		wp( 'option', 'delete', 'axle_category_tag_trash_redirect_hits' );
 	} );
