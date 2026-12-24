@@ -19,6 +19,9 @@ final class Round8MenuSlashesTest extends TestCase {
 		Functions\when( 'wp_get_nav_menu_object' )->justReturn( (object) array() );
 		Functions\when( 'is_wp_error' )->justReturn( false );
 		Functions\when( 'get_post_field' )->justReturn( 1 );
+		Functions\when( 'add_post_meta' )->justReturn( 1 );
+		Functions\when( 'get_posts' )->justReturn( array() );
+		Functions\when( 'apply_filters' )->returnArg( 2 );
 		Functions\when( 'wp_slash' )->alias(
 			static function ( $value ) {
 				return is_array( $value ) ? array_map(

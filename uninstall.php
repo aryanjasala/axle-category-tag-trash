@@ -29,6 +29,8 @@ function axle_category_tag_trash_uninstall_site(): void {
 	delete_option( 'axle_category_tag_trash_redirect_hits' );
 	delete_metadata( 'term', 0, 'axle_category_tag_trash_redirect_to', '', true );
 	delete_metadata( 'term', 0, '_axle_category_tag_trash_waiting_parent', '', true );
+	delete_metadata( 'post', 0, '_axle_category_tag_trash_menu_was', '', true );
+	delete_metadata( 'post', 0, '_axle_category_tag_trash_menu_wants', '', true );
 
 	do {
 		$axle_category_tag_trash_items = get_posts(
