@@ -250,7 +250,8 @@ final class Trash implements Service {
 	 * @param int $parent_id Trash item of the attribute.
 	 */
 	public function link( int $item_id, int $parent_id ): void {
-		update_post_meta( $item_id, self::PARENT_KEY, $parent_id );
+		// A new item has no parent yet, so one insert does it: this runs once per term.
+		add_metadata( 'post', $item_id, self::PARENT_KEY, $parent_id );
 	}
 
 	/**
